@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { streamClient } from "../utils/streamClient";
 
 import { meetingTrace, traceError } from "../utils/meetingTrace";
+import { enqueueTranscriptionJob } from "../queues/transcription.queue";
 
 const prisma = new PrismaClient();
 
@@ -48,7 +49,7 @@ const enqueueReadyTranscript = async (
         url: string;
         filename: string;
     }
-) => {
+): Promise<{ jobId: string; meetingId: string } | null> => {
     const meetingId = await getMeetingId(callCid);
 
     try {
@@ -63,7 +64,7 @@ const enqueueReadyTranscript = async (
             }
         });
         meetingTrace("job.created", { callCid, meetingId, sourceId, jobId: job.id, sessionId: job.sessionId, status: job.status });
-        return;
+        return { jobId: job.id, meetingId: job.meetingId };
     } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
             throw error;
@@ -79,13 +80,26 @@ const enqueueReadyTranscript = async (
             filename: transcription.filename,
             status: "PENDING",
             attempts: 0,
-            availableAt: new Date(),
-            leaseToken: null,
-            leaseExpiresAt: null,
             lastError: null
         }
     });
     meetingTrace("job.ready_update", { callCid, meetingId, sourceId, sessionId: transcription.session_id, updatedRows: updated.count, outcome: updated.count ? "PENDING" : "existing_job_not_waiting_or_failed" });
+
+    const existingJob = await prisma.transcriptionJob.findUnique({
+        where: { meetingId_sourceId: { meetingId, sourceId } },
+        select: { id: true, meetingId: true, status: true, transcriptionUrl: true, sessionId: true }
+    });
+
+    if (!existingJob || !existingJob.transcriptionUrl || !existingJob.sessionId) {
+        return null;
+    }
+
+    // Re-enqueue if transitioned to PENDING or if a previous webhook retry left it PENDING without reaching Redis.
+    if (updated.count > 0 || existingJob.status === "PENDING") {
+        return { jobId: existingJob.id, meetingId: existingJob.meetingId };
+    }
+
+    return null;
 };
 
 export const handleStreamWebhook = async (req: Request, res: Response): Promise<any> => {
@@ -116,7 +130,11 @@ export const handleStreamWebhook = async (req: Request, res: Response): Promise<
 
         if (event.type === "call.transcription_ready") {
             meetingTrace("transcription.ready", { requestId, callCid: event.call_cid, sourceId: event.egress_id, sessionId: event.call_transcription?.session_id, hasTranscriptUrl: Boolean(event.call_transcription?.url) });
-            await enqueueReadyTranscript(event.call_cid, event.egress_id, event.call_transcription);
+            const readyJob = await enqueueReadyTranscript(event.call_cid, event.egress_id, event.call_transcription);
+            if (readyJob) {
+                await enqueueTranscriptionJob(readyJob);
+                meetingTrace("job.enqueued", { requestId, jobId: readyJob.jobId, meetingId: readyJob.meetingId });
+            }
             return res.sendStatus(200);
         }
 
@@ -144,9 +162,7 @@ export const handleStreamWebhook = async (req: Request, res: Response): Promise<
                     data: {
                         status: "FAILED",
                         attempts: maximumAttempts,
-                        lastError: event.error || "Stream transcription failed",
-                        leaseToken: null,
-                        leaseExpiresAt: null
+                        lastError: event.error || "Stream transcription failed"
                     }
                 });
             }
