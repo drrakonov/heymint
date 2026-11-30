@@ -11,6 +11,7 @@ import { handleStreamWebhook } from './controllers/streamWebhook.controller';
 
 import { randomUUID } from "crypto";
 import { meetingTrace, traceRuntime } from "./utils/meetingTrace";
+import { closeTranscriptionQueue } from "./queues/transcription.queue";
 
 const app = express()
 const port = process.env.PORT;
@@ -85,7 +86,25 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   });
 });
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   traceRuntime("api");
   console.log(`App listening on port ${port}`)
 })
+
+let shuttingDown = false;
+const shutdown = (signal: string) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}, shutting down API server...`);
+  const forceExit = setTimeout(() => process.exit(1), 10000);
+  forceExit.unref();
+
+  server.close(async () => {
+    await closeTranscriptionQueue().catch((err) => console.error("Error closing transcription queue:", err));
+    process.exit(0);
+  });
+  server.closeIdleConnections?.();
+};
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

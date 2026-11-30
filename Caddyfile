@@ -1,0 +1,7 @@
+backend-heymint.drakonov.lol {
+	encode zstd gzip
+
+	reverse_proxy backend:5000 {
+		header_up X-Real-IP {remote_host}
+	}
+}
