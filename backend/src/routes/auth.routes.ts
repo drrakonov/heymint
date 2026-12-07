@@ -8,9 +8,9 @@ import {
   setupOtp,
 } from "../controllers/auth.controller";
 import asyncHandler from 'express-async-handler'
-import { validateLoginAuth, validateSignupAuth,  } from "../middlewares/auth.middleware";
+import { validateLoginAuth, validateSendOtp, validateSignupAuth } from "../middlewares/auth.middleware";
 import passport from "passport";
-import limiter from "../middlewares/ratelimiter.middleware";
+import limiter, { otpSendLimiter, otpSignupLimiter } from "../middlewares/ratelimiter.middleware";
 
 
 const router = express.Router();
@@ -25,8 +25,8 @@ const requireTrustedOrigin: express.RequestHandler = (req, res, next) => {
   next();
 };
 
-router.post("/signup", validateSignupAuth, asyncHandler(signup));
-router.post("/send-otp",limiter, asyncHandler(setupOtp));
+router.post("/signup", otpSignupLimiter, validateSignupAuth, asyncHandler(signup));
+router.post("/send-otp", otpSendLimiter, validateSendOtp, asyncHandler(setupOtp));
 router.post("/login", validateLoginAuth, asyncHandler(login));
 router.post("/refresh", requireTrustedOrigin, limiter, asyncHandler(refresh));
 router.post("/logout", requireTrustedOrigin, asyncHandler(logout));

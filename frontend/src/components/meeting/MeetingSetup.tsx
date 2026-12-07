@@ -4,6 +4,7 @@ import BrandLogo from "../BrandLogo";
 import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import toast from "react-hot-toast";
+import { copyTextWithFeedback, getApiErrorMessage } from "@/lib/feedback";
 import api from "@/lib/axios";
 import { useUserStore } from "@/store/userStore";
 import { useNavigate, useParams } from "react-router-dom";
@@ -28,10 +29,11 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
 
     const copyInviteLink = async () => {
         if (!id) return;
-        try {
-            await navigator.clipboard.writeText(getMeetingJoinLink(id));
-            toast.success("Joining link copied");
-        } catch { toast.error("Could not copy the invitation link"); }
+        await copyTextWithFeedback(
+            getMeetingJoinLink(id),
+            "Invite link copied.",
+            "Could not copy invite link."
+        );
     };
 
 
@@ -53,7 +55,7 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
     const handleJoinMeeting = async () => {
         if (isJoining) return;
         if (!user) {
-            toast.error("User not found");
+            toast.error("Your session expired. Please sign in again.");
             return;
         }
         setIsJoining(true);
@@ -61,7 +63,7 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
             
             if (isMeetingProtected) {
                 if (password.length < 2) {
-                    toast.error("Enter valid password");
+                    toast.error("Enter the meeting password.");
                     return;
                 }
                 const res = await api.post("/api/meeting/get-meeting-validation", {
@@ -74,12 +76,12 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
                         await joinCallAndStartRecording();
                         return;
                     } else {
-                        toast.error("Enter valid password");
+                        toast.error("Incorrect meeting password.");
                         return;
                     }
 
                 } else {
-                    toast.error("Failed to join");
+                    toast.error(res.data.message || "Could not join the meeting.");
                     navigate("/dashboard");
                     return;
                 }
@@ -89,7 +91,7 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
             }
 
         } catch (err) {
-            toast.error("Failed to join")
+            toast.error(getApiErrorMessage(err, "Could not join the meeting. Please try again."));
             console.error("Failed to join the meeting", err);
         } finally {
             setIsJoining(false);
@@ -101,18 +103,18 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
 
     useEffect(() => {
         if (isCamToggleOn) {
-            void call.camera.disable().catch(() => toast.error("Could not disable the camera"));
+            void call.camera.disable().catch(() => toast.error("Could not turn off the camera."));
         } else {
-            void call.camera.enable().catch(() => { setIsCamToggleOn(true); toast.error("Camera unavailable. Check browser permissions and device settings."); });
+            void call.camera.enable().catch(() => { setIsCamToggleOn(true); toast.error("Camera unavailable. Allow camera access in your browser settings."); });
         }
 
     }, [isCamToggleOn, call?.camera])
 
     useEffect(() => {
         if (isMicToggleOn) {
-            void call.microphone.disable().catch(() => toast.error("Could not mute the microphone"));
+            void call.microphone.disable().catch(() => toast.error("Could not mute the microphone."));
         } else {
-            void call.microphone.enable().catch(() => { setIsMicToggleOn(true); toast.error("Microphone unavailable. Check browser permissions and device settings."); });
+            void call.microphone.enable().catch(() => { setIsMicToggleOn(true); toast.error("Microphone unavailable. Allow microphone access in your browser settings."); });
         }
     }, [isMicToggleOn, call?.microphone])
 

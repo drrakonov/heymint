@@ -4,67 +4,49 @@ import { z } from "zod"
 import { meetingInputType } from "../utils/Types";
 
 
+const sendOtpSchema = z.object({
+    email: z.string().trim().email("Please enter a valid email address"),
+});
 const authSignInSchema = z.object({
-    email: z.string().email(),
-    password: z.string().min(6, "Password must be atleast 6 characters"),
-    otp: z.string().max(6)
+    email: z.string().trim().email("Please enter a valid email address"),
+    password: z.string().min(6, "Password must be at least 6 characters"),
+    otp: z.string().trim().regex(/^\d{6}$/, "Please enter the 6-digit verification code")
 });
 const authLoginSchema = z.object({
-    email: z.string().email(),
-    password: z.string().min(6, "Password must be atleast 6 characters"),
+    email: z.string().trim().email("Please enter a valid email address"),
+    password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
 const updateProfile = z.object({
     newName: z.string()
-        .max(20, "Username must be less than 10 characters")
-        .min(3, "Username must be atleast 3 characters"),
+        .max(20, "Username must be 20 characters or less")
+        .min(3, "Username must be at least 3 characters"),
     id: z.string().uuid("Invalid user ID")
+});
 
-})
+const validateBody = (schema: z.ZodTypeAny, fallbackMessage = "Validation error") =>
+    (req: Request, res: Response, next: NextFunction): any => {
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) {
+            const message = parsed.error.issues[0]?.message || fallbackMessage;
+            return res.status(400).json({ success: false, message });
+        }
+        req.body = parsed.data;
+        next();
+    };
 
 export const validateMeetingInput = (req: Request, res: Response, next: NextFunction): any => {
-    try {
-        meetingInputType.parse(req.body);
-        next();
-    }catch(err) {
-        return res.status(400).json({ success: false, message: "Validation error" })
+    const parsed = meetingInputType.safeParse(req.body);
+    if (!parsed.success) {
+        return res.status(400).json({ success: false, message: "Validation error" });
     }
-}
+    next();
+};
 
-export const validateSignupAuth = (req: Request, res: Response, next: NextFunction): any => {
-    try {
-        authSignInSchema.parse(req.body);
-        next();
-    } catch (err) {
-        if (typeof err === "object" && err !== null && "errors" in err && Array.isArray((err as any).errors)) {
-            return res.status(400).json({ message: (err as any).errors[0].message });
-        }
-        return res.status(400).json({ message: "Validation error" });
-    }
-}
-export const validateLoginAuth = (req: Request, res: Response, next: NextFunction): any => {
-    try {
-        authLoginSchema.parse(req.body);
-        next();
-    } catch (err) {
-        if (typeof err === "object" && err !== null && "errors" in err && Array.isArray((err as any).errors)) {
-            return res.status(400).json({ message: (err as any).errors[0].message });
-        }
-        return res.status(400).json({ message: "Validation error" });
-    }
-}
-
-export const validateUpdateProfile = (req: Request, res: Response, next: NextFunction): any => {
-    try {
-        updateProfile.parse(req.body);
-        next();
-    } catch (err) {
-        if (typeof err === "object" && err !== null && "errors" in err && Array.isArray((err as any).errors)) {
-            return res.status(400).json({ message: (err as any).errors[0].message });
-        }
-        return res.status(400).json({ message: "Validation error" });
-    }
-}
+export const validateSendOtp = validateBody(sendOtpSchema);
+export const validateSignupAuth = validateBody(authSignInSchema);
+export const validateLoginAuth = validateBody(authLoginSchema);
+export const validateUpdateProfile = validateBody(updateProfile);
 
 export const authenticate = (req: Request, res: Response, next: NextFunction): any => {
     const auth = req.headers.authorization;

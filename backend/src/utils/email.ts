@@ -1,13 +1,41 @@
 import { Resend } from "resend";
+import { getOtpExpiryMinutes } from "./otp";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+let resendClient: Resend | null = null;
 
-export const sendOtpEmail = async (to: string, otp: string) => {
-  const { data, error } = await resend.emails.send({
-    from: process.env.EMAIL_FROM || "",
-    to,
-    subject: "Verify your email – HeyMint",
-    html: `
+const getResendClient = () => {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!apiKey) return null;
+  if (!resendClient) resendClient = new Resend(apiKey);
+  return resendClient;
+};
+
+export type SendOtpEmailResult =
+  | { ok: true; id?: string }
+  | { ok: false; error: string };
+
+export const sendOtpEmail = async (to: string, otp: string): Promise<SendOtpEmailResult> => {
+  const resend = getResendClient();
+  const from = process.env.EMAIL_FROM?.trim();
+
+  if (!resend) {
+    console.error("OTP email error: RESEND_API_KEY is not configured");
+    return { ok: false, error: "Email service is not configured" };
+  }
+
+  if (!from) {
+    console.error("OTP email error: EMAIL_FROM is not configured");
+    return { ok: false, error: "Sender email address is not configured" };
+  }
+
+  const expiryMinutes = getOtpExpiryMinutes();
+
+  try {
+    const { data, error } = await resend.emails.send({
+      from,
+      to,
+      subject: "Verify your email – HeyMint",
+      html: `
       <div style="margin:0; padding:0; font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; background-color:#f3f4f6; padding:30px;">
         <div style="max-width:500px; margin:0 auto; background:#ffffff; border:1px solid #e5e7eb; border-radius:14px; padding:36px; box-shadow:0 6px 16px rgba(0,0,0,0.08);">
           
@@ -31,7 +59,7 @@ export const sendOtpEmail = async (to: string, otp: string) => {
 
           <!-- Expiry Info -->
           <p style="margin:0 0 22px 0; font-size:14px; color:#4b5563; text-align:center;">
-            This code will expire in <strong>${process.env.OTP_EXPIRY_MINUTES} minute${process.env.OTP_EXPIRY_MINUTES === "1" ? "" : "s"}</strong>.
+            This code will expire in <strong>${expiryMinutes} minute${expiryMinutes === 1 ? "" : "s"}</strong>.
           </p>
 
           <!-- Footer Note -->
@@ -48,7 +76,16 @@ export const sendOtpEmail = async (to: string, otp: string) => {
         </div>
       </div>
     `,
-  });
+    });
 
-  return { data, error };
+    if (error) {
+      console.error("Resend OTP delivery error:", error);
+      return { ok: false, error: error.message || "Failed to send OTP email" };
+    }
+
+    return { ok: true, id: data?.id };
+  } catch (err) {
+    console.error("Resend OTP request failed:", err);
+    return { ok: false, error: err instanceof Error ? err.message : "Failed to send OTP email" };
+  }
 };

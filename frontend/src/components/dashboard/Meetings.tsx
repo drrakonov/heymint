@@ -7,6 +7,7 @@ import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
+import { copyTextWithFeedback, getApiErrorMessage } from "@/lib/feedback";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useUserStore } from "@/store/userStore";
 import PageHeader from "../workspace/PageHeader";
@@ -43,8 +44,15 @@ export function MeetingCard({ title, hostName, description, type, meetingTime, i
         setIsDeleting(true);
         try {
             const res = await api.post("/api/meeting/delete-meeting", { meetingCode, isComplete: false });
-            if (res.data.success) { toast.success("Meeting deleted"); setMeetings(prev => prev.filter(m => m.meetingCode !== meetingCode)); }
-        } catch { toast.error("Failed to delete meeting"); } finally { setIsDeleting(false); }
+            if (res.data.success) {
+                toast.success("Meeting deleted.");
+                setMeetings(prev => prev.filter(m => m.meetingCode !== meetingCode));
+            } else {
+                toast.error(res.data.message || "Could not delete the meeting.");
+            }
+        } catch (err) {
+            toast.error(getApiErrorMessage(err, "Could not delete the meeting. Please try again."));
+        } finally { setIsDeleting(false); }
     }
 
     return (
@@ -75,7 +83,7 @@ export function MeetingCard({ title, hostName, description, type, meetingTime, i
                     </div>
                 </div>
                 
-                {!isComplete && !isExpired && <button onClick={async()=>{try{await navigator.clipboard.writeText(meetingCode);toast.success("Meeting code copied");}catch{toast.error("Could not copy the code");}}} className="mt-5 flex w-full items-center gap-2 rounded-lg border border-dashed border-white/10 px-3 py-2 text-left text-text-secondary hover:border-primary/30" title="Copy meeting code"><span className="shrink-0 text-[10px] uppercase tracking-wider">Code</span><code className="min-w-0 flex-1 truncate text-[11px]">{meetingCode}</code><Copy size={12}/></button>}
+                {!isComplete && !isExpired && <button onClick={() => void copyTextWithFeedback(meetingCode, "Meeting code copied.", "Could not copy meeting code.")} className="mt-5 flex w-full items-center gap-2 rounded-lg border border-dashed border-white/10 px-3 py-2 text-left text-text-secondary hover:border-primary/30" title="Copy meeting code"><span className="shrink-0 text-[10px] uppercase tracking-wider">Code</span><code className="min-w-0 flex-1 truncate text-[11px]">{meetingCode}</code><Copy size={12}/></button>}
                 {confirmDelete && <div className="mt-4 rounded-xl border border-danger/25 bg-danger/5 p-4" role="alert"><p className="text-sm">Delete this meeting?</p><p className="mt-1 text-xs text-text-secondary">The invite will no longer be available.</p><div className="mt-3 flex gap-3"><button disabled={isDeleting} onClick={handleDeleteMeeting} className="text-xs font-medium text-danger">{isDeleting ? "Deleting…" : "Delete meeting"}</button><button onClick={()=>setConfirmDelete(false)} className="text-xs text-text-secondary">Keep meeting</button></div></div>}
                 <div className="mt-5 flex flex-col justify-between gap-4 border-t border-white/8 pt-4 sm:flex-row sm:items-center">
                     <div className="flex items-center gap-4 text-xs font-medium text-text-secondary">

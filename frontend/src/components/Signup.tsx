@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import PasswordInput from "./subComponents/PasswordInput";
@@ -7,33 +7,57 @@ import Otp from "./subComponents/Otp";
 import google from "@/assets/logo/google.svg";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
-import axios from "axios";
+import { getApiErrorMessage } from "@/lib/feedback";
 
 export default function Signup() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fillingOtp, setFillingOtp] = useState(false);
+  const [otpTiming, setOtpTiming] = useState({ expiresInSeconds: 180, resendCooldownSeconds: 30 });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { handleGoogleAuth } = useAuth();
+  const location = useLocation();
+  const from = location.state?.from;
+  const destination = typeof from === "string" && from.startsWith("/") && !from.startsWith("//") ? from : "/dashboard";
+
+  const normalizedEmail = email.trim().toLowerCase();
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
-      const res = await api.post("/api/auth/send-otp", { email: email.trim() });
-      if (res.data.success) setFillingOtp(true);
-      else toast.error("Could not send your code. Please try again.");
+      const res = await api.post("/api/auth/send-otp", { email: normalizedEmail });
+      if (res.data.success) {
+        setOtpTiming({
+          expiresInSeconds: typeof res.data.expiresInSeconds === "number" ? res.data.expiresInSeconds : 180,
+          resendCooldownSeconds: typeof res.data.resendCooldownSeconds === "number" ? res.data.resendCooldownSeconds : 30,
+        });
+        toast.success("Verification code sent to your email.");
+        setFillingOtp(true);
+      } else {
+        toast.error(res.data?.message || "Could not send verification code. Please try again.");
+      }
     } catch (error) {
-      toast.error(axios.isAxiosError(error) && error.response?.status === 409
-        ? "An account with this email already exists"
-        : "Could not send your code. Please try again.");
+      toast.error(getApiErrorMessage(error, "Could not send verification code. Please try again."));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  if (fillingOtp) return <Otp email={email.trim()} password={password}/>;
+  if (fillingOtp) {
+    return (
+      <Otp
+        email={normalizedEmail}
+        password={password}
+        expiresInSeconds={otpTiming.expiresInSeconds}
+        resendCooldownSeconds={otpTiming.resendCooldownSeconds}
+        redirectTo={destination}
+        onBack={() => setFillingOtp(false)}
+      />
+    );
+  }
+
   return <section>
     <span className="eyebrow">Make room for more</span>
     <h1 className="mt-3 text-4xl font-semibold tracking-tight">Start something good.</h1>

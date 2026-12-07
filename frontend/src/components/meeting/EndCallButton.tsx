@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button } from "../ui/button";
 import toast from 'react-hot-toast';
 import api from "@/lib/axios";
+import { getApiErrorMessage } from "@/lib/feedback";
 import { PhoneOff } from "lucide-react";
 
 const EndCallButton = () => {
@@ -44,11 +45,11 @@ const EndCallButton = () => {
         try {
             await api.post(`/api/meeting/${id}/end`, undefined, { timeout: 30_000 });
             clearMeetingResume(userId, call.id);
-            toast.success("Meeting ended! Generating AI summary...");
+            toast.success("Meeting ended. Generating your summary…");
             navigate("/dashboard");
         } catch (error) {
             console.error("Failed to end meeting", error);
-            toast.error("Failed to end meeting");
+            toast.error(getApiErrorMessage(error, "Could not end the meeting. Please try again."));
             setIsEnding(false);
         }
     }

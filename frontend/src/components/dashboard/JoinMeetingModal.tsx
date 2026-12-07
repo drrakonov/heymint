@@ -21,20 +21,21 @@ export default function JoinMeetingModal() {
 
     try {
       if (!user) {
-        toast.error("unable to join this call");
+        toast.error("Please sign in to join a meeting.");
         return;
       }
       setIsJoining(true);
 
       const code = extractMeetingCode(meetingId);
       if (!code) {
-        toast.error("Enter a valid meeting link or code");
+        toast.error("Enter a valid meeting link or code.");
         return;
       }
       navigate(`/meeting/${code}`);
 
     } catch (error) {
       console.error("Join failed", error);
+      toast.error("Could not open that meeting. Please try again.");
     } finally {
       setIsJoining(false);
     }

@@ -5,7 +5,7 @@ import AuthRedirect from './components/helpers/AuthRedirect'
 import ProtectedRoute from './components/helpers/ProtectedRoute'
 import "@stream-io/video-react-sdk/dist/css/styles.css";
 import "./App.css";
-import { Toaster } from 'react-hot-toast'
+import AppToaster from './components/ui/AppToaster'
 import Loader from './components/subComponents/Loader'
 import StreamVideoProvider from './providers/StreamClientProvider'
 
@@ -29,7 +29,7 @@ function App() {
 
   return (
     <BrowserRouter>
-    <Toaster position="top-center" toastOptions={{duration: 3000, style: { background: "#10211c", color: "#f4fbf8", border: "1px solid rgba(255,255,255,.1)", borderRadius: "14px", boxShadow: "0 18px 50px rgba(0,0,0,.35)" }}} />
+    <AppToaster />
       <AuthProvider>
         <Suspense fallback={<Loader />}>
         <Routes>

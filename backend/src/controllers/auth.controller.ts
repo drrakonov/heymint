@@ -1,12 +1,15 @@
-import { PrismaClient } from "@prisma/client";
-import { Request, Response } from "express"
-import bcrypt from 'bcrypt'
+import { Prisma, PrismaClient } from "@prisma/client";
+import { Request, Response } from "express";
+import bcrypt from "bcrypt";
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from "../utils/jwt";
-import { generateOtp, verifyOtp } from "../utils/otp";
+import {
+    generateOtp,
+    getOtpExpiryMinutes,
+    normalizeEmail,
+    OTP_RESEND_COOLDOWN_SECONDS,
+    verifyAndConsumeOtp,
+} from "../utils/otp";
 import { sendOtpEmail } from "../utils/email";
-
-
-
 
 // Host-only cookies work across frontend/backend origins without sharing the cookie
 // with every subdomain. HTTPS deployments need SameSite=None for cross-site fetches.
@@ -25,93 +28,175 @@ export const setRefreshToken = (res: Response, token: string) => {
 
 const prisma = new PrismaClient();
 
-
 export const setupOtp = async (req: Request, res: Response): Promise<any> => {
-    const { email } = req.body;
+    const email = normalizeEmail(String(req.body?.email || ""));
     if (!email) return res.status(400).json({ success: false, message: "Email is required" });
 
-    const otp = generateOtp();
-    const expiresAt = new Date(Date.now() + 3 * 60 * 1000);
-
     try {
-        const existingUser = await prisma.user.findUnique({ where: { email } });
+        const existingUser = await prisma.user.findFirst({
+            where: { email: { equals: email, mode: "insensitive" } },
+            select: { id: true },
+        });
         if (existingUser) {
             return res.status(409).json({
-                message: "User already exists"
-            })
+                success: false,
+                message: "An account with this email already exists",
+            });
         }
-        await prisma.otp.deleteMany({ where: { email } });
-        const OTPSent = await sendOtpEmail(email, otp);
-        if (OTPSent.error) {
-            console.log(OTPSent.error);
-            return res.status(401).json({ success: false, message: "Failed to sent otp" });
-        }
-        await prisma.otp.create({
-            data: {
-                email,
-                code: otp,
-                expiresAt
-            }
+
+        const now = new Date();
+        const latestOtp = await prisma.otp.findFirst({
+            where: { email: { equals: email, mode: "insensitive" }, expiresAt: { gt: now } },
+            orderBy: { createdAt: "desc" },
         });
-        return res.status(200).json({ success: true, message: "OTP sent" });
+
+        if (latestOtp) {
+            const elapsedMs = now.getTime() - latestOtp.createdAt.getTime();
+            const cooldownMs = OTP_RESEND_COOLDOWN_SECONDS * 1000;
+            if (elapsedMs < cooldownMs) {
+                const retryAfterSeconds = Math.ceil((cooldownMs - elapsedMs) / 1000);
+                return res.status(429).json({
+                    success: false,
+                    retryAfterSeconds,
+                    message: `Please wait ${retryAfterSeconds}s before requesting another code.`,
+                });
+            }
+        }
+
+        const otp = generateOtp();
+        const emailResult = await sendOtpEmail(email, otp);
+        if (!emailResult.ok) {
+            return res.status(502).json({
+                success: false,
+                message: "Could not send verification email right now. Please try again.",
+            });
+        }
+
+        const expiryMinutes = getOtpExpiryMinutes();
+        const createdAt = new Date();
+        const expiresAt = new Date(createdAt.getTime() + expiryMinutes * 60 * 1000);
+
+        await prisma.$transaction(async (tx) => {
+            await tx.otp.deleteMany({
+                where: {
+                    OR: [
+                        { email: { equals: email, mode: "insensitive" } },
+                        { expiresAt: { lt: createdAt } },
+                    ],
+                },
+            });
+            await tx.otp.create({
+                data: {
+                    email,
+                    code: otp,
+                    expiresAt,
+                    createdAt,
+                },
+            });
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "OTP sent",
+            expiresInSeconds: expiryMinutes * 60,
+            resendCooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+        });
     } catch (err) {
-        console.log(err);
-        return res.status(404).json({ success: false, message: "Failed to send otp" });
+        console.error("Failed to send OTP:", err);
+        return res.status(500).json({ success: false, message: "Failed to send verification code" });
     }
-}
+};
+
+const signupErrorResponses = {
+    conflict: { httpStatus: 409, message: "An account with this email already exists" },
+    expired: { httpStatus: 400, code: "otp_expired", message: "Verification code expired. Please request a new code." },
+    too_many_attempts: { httpStatus: 429, code: "otp_attempts_exceeded", message: "Too many incorrect attempts. Please request a new code." },
+    invalid: { httpStatus: 400, code: "otp_invalid", message: "Invalid verification code. Please check and try again." },
+} as const;
+
+type SignupTxResult =
+    | { status: keyof typeof signupErrorResponses }
+    | { status: "created"; accessToken: string; refreshToken: string };
 
 export const signup = async (req: Request, res: Response): Promise<any> => {
-    const { email, password, otp } = req.body;
+    const email = normalizeEmail(String(req.body?.email || ""));
+    const password = String(req.body?.password || "");
+    const otp = String(req.body?.otp || "").trim();
 
     if (!email || !password || !otp) {
         return res.status(400).json({
-            message: "All fields are required"
+            success: false,
+            message: "All fields are required",
         });
     }
 
-    const existingUser = await prisma.user.findUnique({ where: { email } });
-    if (existingUser) {
-        return res.status(409).json({
-            message: "User already exists"
-        })
+    try {
+        const result = await prisma.$transaction(async (tx): Promise<SignupTxResult> => {
+            const existingUser = await tx.user.findFirst({
+                where: { email: { equals: email, mode: "insensitive" } },
+                select: { id: true },
+            });
+            if (existingUser) return { status: "conflict" };
+
+            const otpCheck = await verifyAndConsumeOtp(tx, email, otp);
+            if (!otpCheck.ok) return { status: otpCheck.reason };
+
+            const hashedPassword = await bcrypt.hash(password, 10);
+            const user = await tx.user.create({
+                data: { name: "User", email, password: hashedPassword },
+            });
+
+            const accessToken = generateAccessToken(user.id);
+            const refreshToken = generateRefreshToken(user.id);
+
+            await tx.refreshToken.create({
+                data: {
+                    token: refreshToken,
+                    userId: user.id,
+                    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+                },
+            });
+
+            return { status: "created", accessToken, refreshToken };
+        });
+
+        if (result.status !== "created") {
+            const failure = signupErrorResponses[result.status];
+            return res.status(failure.httpStatus).json({
+                success: false,
+                ...("code" in failure ? { code: failure.code } : {}),
+                message: failure.message,
+            });
+        }
+
+        setRefreshToken(res, result.refreshToken);
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(201).json({ accessToken: result.accessToken, message: "You are signed in" });
+    } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+            return res.status(409).json({
+                success: false,
+                message: "An account with this email already exists",
+            });
+        }
+        console.error("Signup failed:", err);
+        return res.status(500).json({ success: false, message: "Signup failed. Please try again." });
     }
-
-    const isOtpVerified = await verifyOtp(email, otp);
-    if (!isOtpVerified) {
-        return res.status(400).json({ success: false, message: "Invalid OTP" });
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const user = await prisma.user.create({
-        data: { name: "User", email, password: hashedPassword }
-    })
-
-    const accessToken = generateAccessToken(user.id);
-    const refreshToken = generateRefreshToken(user.id);
-
-    await prisma.refreshToken.create({
-        data: {
-            token: refreshToken,
-            userId: user.id,
-            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        },
-    });
-
-    setRefreshToken(res, refreshToken);
-    res.status(201).json({ accessToken, message: "You are signed in" });
-}
-
+};
 
 export const login = async (req: Request, res: Response): Promise<any> => {
-    const { email, password } = req.body;
+    const email = normalizeEmail(String(req.body?.email || ""));
+    const password = String(req.body?.password || "");
 
     if (!email || !password) {
         return res.status(400).json({
-            message: "All fields are required"
+            message: "All fields are required",
         });
     }
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findFirst({
+        where: { email: { equals: email, mode: "insensitive" } },
+    });
     if (!user || !user.password) {
         return res.status(401).json({ message: "Invalid credentials" });
     }
@@ -133,10 +218,9 @@ export const login = async (req: Request, res: Response): Promise<any> => {
     });
 
     setRefreshToken(res, refreshToken);
+    res.setHeader("Cache-Control", "no-store");
     res.status(200).json({ accessToken, message: "You are loggedin" });
-}
-
-
+};
 
 export const refresh = async (req: Request, res: Response): Promise<any> => {
     const token = req.cookies?.[process.env.COOKIE_NAME || "refreshToken"];
@@ -145,7 +229,6 @@ export const refresh = async (req: Request, res: Response): Promise<any> => {
     }
 
     try {
-
         let decoded: { userId: string };
         try {
             decoded = verifyRefreshToken(token) as { userId: string };
@@ -169,13 +252,13 @@ export const refresh = async (req: Request, res: Response): Promise<any> => {
         });
 
         setRefreshToken(res, newRefreshToken);
-        return res.status(200).json({ accessToken, message: "token refreshed..." })
-
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(200).json({ accessToken, message: "token refreshed..." });
     } catch (err) {
         console.error("Refresh token error:", err);
-        return res.status(500).json({ message: "Invalid refresh token" })
+        return res.status(500).json({ message: "Invalid refresh token" });
     }
-}
+};
 
 export const logout = async (req: Request, res: Response): Promise<any> => {
     const token = req.cookies?.[process.env.COOKIE_NAME || "refreshToken"];
@@ -185,5 +268,4 @@ export const logout = async (req: Request, res: Response): Promise<any> => {
 
     res.clearCookie(process.env.COOKIE_NAME || "refreshToken", refreshCookieOptions());
     res.status(200).json({ message: "Logged out" });
-
-}
+};

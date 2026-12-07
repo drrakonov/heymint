@@ -13,7 +13,7 @@ import {
 import { useEffect, useState } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { ChevronDown, Copy, LayoutGrid, PanelRight, Users } from "lucide-react";
-import toast from "react-hot-toast";
+import { copyTextWithFeedback } from "@/lib/feedback";
 import EndCallButton from "./EndCallButton";
 import ConnectionError from "../subComponents/ConnectionError";
 import { useNavigate } from "react-router-dom";
@@ -51,10 +51,11 @@ const MeetingRoom = () => {
 
   const copyCode = async () => {
     if (!call?.id) return;
-    try {
-      await navigator.clipboard.writeText(getMeetingJoinLink(call.id));
-      toast.success("Joining link copied");
-    } catch { toast.error("Could not copy the invitation link"); }
+    await copyTextWithFeedback(
+      getMeetingJoinLink(call.id),
+      "Invite link copied.",
+      "Could not copy invite link."
+    );
   };
 
   const callLayout = layout === "grid"

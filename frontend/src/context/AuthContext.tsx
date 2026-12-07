@@ -1,7 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { jwtDecode } from "jwt-decode";
+import axios from "axios";
 import api from "../lib/axios";
+import { getApiErrorMessage } from "@/lib/feedback";
 import { useAuthStore } from "@/store/authStore";
 import { useUserStore } from "@/store/userStore";
 import toast from 'react-hot-toast';
@@ -60,38 +62,49 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [sessionId, attempt, clearUser, setUser]);
 
   const signup = async (email: string, password: string, otp: string) => {
-    if (!email || !password) {
-      toast.error("Please fill all the entries");
+    const normalizedEmail = email.trim().toLowerCase();
+    const cleanOtp = otp.trim();
+    if (!normalizedEmail || !password || !cleanOtp) {
+      toast.error("Enter your email, password, and verification code.");
       return false;
     }
 
     try {
-      const res = await api.post("/api/auth/signup", { email, password, otp });
+      const res = await api.post("/api/auth/signup", {
+        email: normalizedEmail,
+        password,
+        otp: cleanOtp,
+      });
       const { accessToken } = res.data;
       setAccessToken(accessToken);
       return true;
     } catch (err) {
       console.error(err);
-      toast.error("Signup failed");
+      toast.error(getApiErrorMessage(err, "Could not complete sign-up. Please try again."));
       return false;
     }
   };
 
   const login = async (email: string, password: string) => {
-    if (!email || !password) {
-      toast.error("Please fill all the entries");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
+      toast.error("Enter both your email and password.");
       return false;
     }
 
     try {
-      const res = await api.post("/api/auth/login", { email, password });
+      const res = await api.post("/api/auth/login", { email: normalizedEmail, password });
       const { accessToken } = res.data;
       setAccessToken(accessToken);
 
       return true;
     } catch (err) {
       console.error(err);
-      toast.error("Login failed");
+      if (axios.isAxiosError(err) && err.response?.status === 401) {
+        toast.error("Incorrect email or password. New here? Create an account or use Google.");
+      } else {
+        toast.error(getApiErrorMessage(err, "Could not sign in. Please try again."));
+      }
       return false;
     }
   };
@@ -107,7 +120,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       window.location.href = `${backendURL}/api/auth/google?challenge=${challenge}`;
     } catch (err) {
       console.log(err);
-      toast.error("Failed to sign-in with google")
+      toast.error("Could not start Google sign-in. Please try again.");
     }
   }
 

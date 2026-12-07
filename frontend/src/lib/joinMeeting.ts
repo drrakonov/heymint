@@ -19,7 +19,7 @@ async function recordAttendance(id: string) {
         try { await api.post(`/api/meeting/${id}/participants`, undefined, { timeout: 5000 }); return; }
         catch { if (attempt < 4) await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1))); }
     }
-    toast.error("Attendance could not be confirmed. Your protected insights may be delayed.");
+    toast.error("Could not confirm your attendance. Insights access may take a moment.");
 }
 async function ensureCapture(call: Call) {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -27,5 +27,5 @@ async function ensureCapture(call: Call) {
         try { await api.post(`/api/meeting/${call.id}/recording/start`, undefined, { timeout: 45_000 }); return; }
         catch { if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1))); }
     }
-    toast.error("Recording or transcription could not be confirmed. Check the meeting service logs.");
+    toast.error("Recording could not be started automatically.");
 }

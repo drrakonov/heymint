@@ -10,6 +10,7 @@ import { useUserStore } from "@/store/userStore"
 import { Link, useNavigate } from "react-router-dom"
 import api from "@/lib/axios"
 import toast from "react-hot-toast"
+import { copyTextWithFeedback, getApiErrorMessage } from "@/lib/feedback";
 import { getMeetingJoinLink } from "@/lib/meetingLinks"
 
 import PageHeader from "../workspace/PageHeader";
@@ -230,12 +231,11 @@ export default function CreateMeeting() {
 
 
  const copyMeetingLink = async () => {
-    try {
-      await navigator.clipboard.writeText(getMeetingJoinLink(meetingCode));
-      toast.success("Joining link copied")
-    } catch {
-      console.log("Failed to copy code in clipboard");
-    }
+    await copyTextWithFeedback(
+      getMeetingJoinLink(meetingCode),
+      "Invite link copied.",
+      "Could not copy invite link."
+    );
   }
   const { user } = useUserStore();
   const navigate = useNavigate();
@@ -256,11 +256,11 @@ export default function CreateMeeting() {
   }
 
   const setUpMeeting = async () => {
-    if (!user) { toast.error("User not authenticated"); return; }
-    if (meetingTitle.trim().length < 2) { toast.error("Enter a meeting title"); return; }
-    if (isProtected && meetingPassword.length < 2) { toast.error("Set a valid meeting password"); return; }
-    if (isScheduled && meetingDate && new Date(meetingDate).getTime() <= Date.now()) { toast.error("Choose a time in the future"); return; }
-    if (isScheduled && !meetingDate) { toast.error("Choose a meeting date and time"); return; }
+    if (!user) { toast.error("Please sign in to create a meeting."); return; }
+    if (meetingTitle.trim().length < 2) { toast.error("Enter a meeting title (at least 2 characters)."); return; }
+    if (isProtected && meetingPassword.length < 2) { toast.error("Meeting password must be at least 2 characters."); return; }
+    if (isScheduled && meetingDate && new Date(meetingDate).getTime() <= Date.now()) { toast.error("Choose a scheduled time in the future."); return; }
+    if (isScheduled && !meetingDate) { toast.error("Select a date and time for your meeting."); return; }
 
     try {
       setIsCreating(true);
@@ -280,7 +280,7 @@ export default function CreateMeeting() {
       })
 
       if(!res.data.success) {
-        toast.error(res.data.message);
+        toast.error(res.data.message || "Could not create the meeting.");
         return;
       }
 
@@ -288,12 +288,12 @@ export default function CreateMeeting() {
         navigate(`/meeting/${code}`);
         return;
       }
-      toast.success("meeting created successfully!")
+      toast.success("Meeting scheduled.");
       setIsCreated(true);
 
     } catch (err) {
       console.error("Failed to setup meeting", err);
-      toast.error("Failed to create meeting");
+      toast.error(getApiErrorMessage(err, "Could not create the meeting. Please try again."));
     } finally {
       setIsCreating(false);
     }
