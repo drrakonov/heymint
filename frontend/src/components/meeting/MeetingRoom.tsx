@@ -75,14 +75,14 @@ const MeetingRoom = () => {
         <div className="matte-panel flex items-center gap-3 rounded-full px-4 py-2">
           <BrandLogo className="hidden w-20 md:block"/>
           <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-40"/><span className="relative h-2.5 w-2.5 rounded-full bg-primary"/></span>
-          <div className="relative hidden sm:block"><p className="text-xs font-medium text-white/90">Meeting in progress</p><p className="text-[10px] text-white/40">{participants.length} participant{participants.length === 1 ? "" : "s"}</p></div>
+          <div className="relative hidden sm:block"><p className="text-xs font-medium text-text-primary">Meeting in progress</p><p className="text-[10px] tabular-nums text-text-secondary">{participants.length} participant{participants.length === 1 ? "" : "s"}</p></div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2" role="group" aria-label="Meeting view and participants">
           <DropdownMenu>
             <DropdownMenuTrigger aria-label={`Change layout: ${labels[layout]}`} className="surface-control flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-xs text-white/75 focus-visible:outline-2 focus-visible:outline-primary">
               <LayoutGrid size={17}/><span className="hidden md:inline">{labels[layout]}</span><ChevronDown size={13}/>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={8} className="rounded-2xl border border-white/10 bg-[#0b1714] p-1 text-text-primary shadow-2xl">
+            <DropdownMenuContent align="end" sideOffset={8} className="rounded-2xl border border-border bg-popover p-1 text-text-primary shadow-2xl">
               {(Object.keys(labels) as CallLayoutType[]).map(item => (
                 <DropdownMenuItem key={item} onClick={() => setLayout(item)} className="m-1 cursor-pointer rounded-xl px-3 py-2 focus:bg-primary/10 focus:text-primary">
                   {labels[item]}

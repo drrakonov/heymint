@@ -136,17 +136,17 @@ const Otp = ({
 
             {!expired ? (
                 <p className="pt-3 text-xs text-text-secondary">
-                    Code expires in <span className="font-semibold">{formatCountdown(expiryLeft)}</span>
+                    Code expires in <span className="font-semibold tabular-nums">{formatCountdown(expiryLeft)}</span>
                 </p>
             ) : (
-                <p className="pt-3 text-xs text-red-400">
+                <p className="pt-3 text-xs text-danger">
                     Code expired. Request a new code below.
                 </p>
             )}
 
             <div className="mt-3 flex items-center gap-3 text-xs text-text-secondary">
                 {resendLeft > 0 ? (
-                    <span>Resend code in {resendLeft}s</span>
+                    <span className="tabular-nums">Resend code in {resendLeft}s</span>
                 ) : (
                     <button
                         type="button"

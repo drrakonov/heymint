@@ -75,7 +75,7 @@ export function MeetingCard({ title, hostName, description, type, meetingTime, i
                         <div className="flex items-center gap-2">
                             <CopyClipboardBtn meetingCode={meetingCode} />
                             {user?.id === createdById && !isComplete && (
-                                <button aria-label={`Delete ${title}`} onClick={() => setConfirmDelete(true)} className="p-1.5 rounded-md text-text-secondary hover:bg-danger/10 hover:text-danger transition-colors">
+                                <button aria-label={`Delete ${title}`} onClick={() => setConfirmDelete(true)} className="grid h-8 w-8 place-items-center rounded-md text-text-secondary hover:bg-danger/10 hover:text-danger transition-colors">
                                     <Trash2 size={16} />
                                 </button>
                             )}
@@ -157,9 +157,9 @@ const Meetings = () => {
             <div>
                 <PageHeader eyebrow="Meeting library" title="Every conversation, together." description="Find a room, share an invite, or revisit a past meeting." action={<Link to="/dashboard/addmeeting" className="workspace-action mint-button"><Plus size={16}/> New meeting</Link>}/>
                 <div className="meeting-tabs">
-                    <button onClick={() => setActiveTab("upcoming")} className={`flex items-center whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "upcoming" ? "bg-primary text-[#052019]" : "text-text-secondary hover:text-text-primary"}`}>Upcoming <span className="ml-2 opacity-60">{meetings.filter(m=>!m.isComplete && !m.isExpired && !m.isDraft).length}</span></button>
-                    <button onClick={() => setActiveTab("drafts")} className={`rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "drafts" ? "bg-primary text-[#052019]" : "text-text-secondary"}`}>Drafts <span className="ml-2 opacity-60">{meetings.filter(m => m.isDraft && m.createdById === user?.id).length}</span></button>
-                    <button onClick={() => setActiveTab("past")} className={`flex items-center whitespace-nowrap gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "past" ? "bg-primary text-[#052019]" : "text-text-secondary hover:text-text-primary"}`}><Sparkles size={14}/> Past <span className="ml-1 opacity-60">{meetings.filter(m=>m.isComplete || m.isExpired).length}</span></button>
+                    <button onClick={() => setActiveTab("upcoming")} className={`flex items-center whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "upcoming" ? "bg-primary text-primary-foreground" : "text-text-secondary hover:text-text-primary"}`}>Upcoming <span className="ml-2 tabular-nums opacity-65">{meetings.filter(m=>!m.isComplete && !m.isExpired && !m.isDraft).length}</span></button>
+                    <button onClick={() => setActiveTab("drafts")} className={`rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "drafts" ? "bg-primary text-primary-foreground" : "text-text-secondary hover:text-text-primary"}`}>Drafts <span className="ml-2 tabular-nums opacity-65">{meetings.filter(m => m.isDraft && m.createdById === user?.id).length}</span></button>
+                    <button onClick={() => setActiveTab("past")} className={`flex items-center whitespace-nowrap gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "past" ? "bg-primary text-primary-foreground" : "text-text-secondary hover:text-text-primary"}`}><Sparkles size={14}/> Past <span className="ml-1 tabular-nums opacity-65">{meetings.filter(m=>m.isComplete || m.isExpired).length}</span></button>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-3 mb-8">
@@ -169,7 +169,7 @@ const Meetings = () => {
                     </div>
                     <Select value={filterType} onValueChange={(value: "all" | "free" | "protected" | "instant") => setFilterType(value)}>
                         <SelectTrigger aria-label="Filter meeting type" className="surface-input w-full sm:w-40"><SelectValue /></SelectTrigger>
-                        <SelectContent className="bg-cardbg border-border text-text-primary">
+                        <SelectContent className="bg-popover border-border text-text-primary">
                             <SelectItem value="all">All</SelectItem><SelectItem value="free">Free</SelectItem><SelectItem value="protected">Protected</SelectItem>
                         </SelectContent>
                     </Select>

@@ -132,7 +132,7 @@ const MeetingForm = ({
                 aria-label="Protected meeting"
                 checked={isProtected}
                 onCheckedChange={setIsProtected}
-                className="data-[state=checked]:bg-[var(--color-accent)] data-[state=unchecked]:bg-gray-600"
+                className="data-[state=checked]:bg-[var(--color-accent)] data-[state=unchecked]:bg-surface-2"
               />
             </div>
 
@@ -169,7 +169,7 @@ const MeetingForm = ({
                 aria-label="Schedule meeting"
                 checked={isScheduled}
                 onCheckedChange={setIsScheduled}
-                className="data-[state=checked]:bg-[var(--color-accent)] data-[state=unchecked]:bg-gray-600"
+                className="data-[state=checked]:bg-[var(--color-accent)] data-[state=unchecked]:bg-surface-2"
               />
             </div>
 

@@ -32,7 +32,7 @@ export default function PasswordInput({value, onChange, required, autoComplete, 
           aria-label={showPassword ? "Hide password" : "Show password"}
           aria-pressed={showPassword}
           onClick={() => setShowPassword(!showPassword)}
-          className="absolute inset-y-0 end-0 flex items-center z-20 p-3 cursor-pointer text-gray-400 rounded-e-md focus:outline-hidden"
+          className="absolute inset-y-0 end-0 flex items-center z-20 p-3 cursor-pointer text-text-secondary hover:text-text-primary rounded-e-md focus-visible:outline-2 focus-visible:outline-primary"
         >
           <svg
             className="shrink-0 size-3.5"

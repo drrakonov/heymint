@@ -1,0 +1,229 @@
+.hm-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #090a0b;
+  opacity: 1;
+  transition: opacity 440ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hm-intro.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hm-intro__grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, #2a2e31 1px, transparent 1px);
+  background-size: 18px 18px;
+  -webkit-mask-image: radial-gradient(ellipse 68% 58% at 50% 50%, #000 18%, transparent 80%);
+  mask-image: radial-gradient(ellipse 68% 58% at 50% 50%, #000 18%, transparent 80%);
+  opacity: 0;
+  animation: hm-grid-in 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hm-intro__glow {
+  position: absolute;
+  width: min(560px, 92vw);
+  height: min(560px, 92vw);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(81, 220, 176, 0.16) 0%, rgba(81, 220, 176, 0.04) 42%, transparent 70%);
+  opacity: 0;
+  transform: scale(0.72);
+  animation: hm-glow-bloom 950ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards;
+}
+
+.hm-intro__stage {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px;
+  transform: scale(1);
+  opacity: 1;
+  transition: transform 440ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease-out;
+}
+
+.hm-intro.is-leaving .hm-intro__stage {
+  transform: scale(1.045);
+  opacity: 0;
+}
+
+.hm-intro__emblem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(420px, 86vw);
+  height: 156px;
+}
+
+.hm-intro__rail {
+  position: relative;
+  flex: 1;
+  height: 1px;
+  opacity: 0;
+  transform: scaleX(0);
+}
+
+.hm-intro__rail--left {
+  background: linear-gradient(90deg, transparent 0%, rgba(81, 220, 176, 0.25) 45%, rgba(81, 220, 176, 0.85) 100%);
+  transform-origin: right center;
+  animation: hm-rail-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 60ms forwards;
+}
+
+.hm-intro__rail--right {
+  background: linear-gradient(270deg, transparent 0%, rgba(81, 220, 176, 0.25) 45%, rgba(81, 220, 176, 0.85) 100%);
+  transform-origin: left center;
+  animation: hm-rail-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 60ms forwards;
+}
+
+.hm-intro__sonar {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 1px solid rgba(81, 220, 176, 0.48);
+  opacity: 0;
+  transform: scale(0.55);
+  animation: hm-sonar-ring 1.3s cubic-bezier(0.16, 1, 0.3, 1) 180ms forwards;
+}
+
+.hm-intro__sonar--outer {
+  animation-delay: 360ms;
+}
+
+.hm-intro__core {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 84px;
+  height: 84px;
+  margin: 0 18px;
+  border-radius: 22px;
+  border: 1px solid rgba(81, 220, 176, 0.32);
+  background: #0c0d0f;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 18px 50px rgba(0, 0, 0, 0.65);
+  opacity: 0;
+  transform: scale(0.8);
+  animation: hm-core-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 140ms forwards;
+}
+
+.hm-intro__core img {
+  width: 42px;
+  height: 42px;
+}
+
+.hm-intro__wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  margin-top: 12px;
+  opacity: 0;
+  animation: hm-fade-in 320ms ease-out 280ms forwards;
+}
+
+.hm-intro__wave i {
+  display: block;
+  width: 3px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #7ce8c5 0%, #51dcb0 100%);
+  transform-origin: center;
+  transform: scaleY(0.35);
+  animation: hm-wave-pulse 860ms ease-in-out infinite alternate;
+}
+
+.hm-intro__brand {
+  margin-top: 18px;
+  opacity: 0;
+  transform: translateY(10px) scale(0.97);
+  animation: hm-brand-in 500ms cubic-bezier(0.22, 1, 0.36, 1) 460ms forwards;
+}
+
+.hm-intro__rule {
+  width: 96px;
+  height: 1px;
+  margin-top: 16px;
+  background: linear-gradient(90deg, transparent, rgba(81, 220, 176, 0.5), transparent);
+  opacity: 0;
+  transform: scaleX(0);
+  animation: hm-rail-in 480ms cubic-bezier(0.22, 1, 0.36, 1) 560ms forwards;
+}
+
+@keyframes hm-grid-in {
+  to { opacity: 0.9; }
+}
+
+@keyframes hm-glow-bloom {
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes hm-rail-in {
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes hm-sonar-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  28% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.72);
+  }
+}
+
+@keyframes hm-core-in {
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes hm-fade-in {
+  to { opacity: 1; }
+}
+
+@keyframes hm-wave-pulse {
+  from {
+    transform: scaleY(0.38);
+    opacity: 0.5;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes hm-brand-in {
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-intro,
+  .hm-intro *,
+  .hm-intro__stage {
+    animation: none !important;
+    transition: none !important;
+  }
+}

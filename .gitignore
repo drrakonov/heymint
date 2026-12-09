@@ -3,4 +3,5 @@
 .aws/
 .agent/
 .agents/
+skills-lock.json
 *.tsbuildinfo

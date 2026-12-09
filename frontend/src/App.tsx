@@ -1,5 +1,5 @@
 import { Route, BrowserRouter, Routes, Navigate } from 'react-router-dom'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { AuthProvider } from './context/AuthContext'
 import AuthRedirect from './components/helpers/AuthRedirect'
 import ProtectedRoute from './components/helpers/ProtectedRoute'
@@ -7,6 +7,7 @@ import "@stream-io/video-react-sdk/dist/css/styles.css";
 import "./App.css";
 import AppToaster from './components/ui/AppToaster'
 import Loader from './components/subComponents/Loader'
+import LandingIntro from './components/landing/LandingIntro'
 import StreamVideoProvider from './providers/StreamClientProvider'
 
 const MeetingInsights = lazy(() => import('./components/meeting/MeetingInsights'));
@@ -25,6 +26,32 @@ const Meetings = lazy(() => import('./components/dashboard/Meetings'));
 const Profileupdate = lazy(() => import('./components/subComponents/Profileupdate'));
 const MeetingShower = lazy(() => import('./components/meeting/MeetingShower'));
 const Errorpage = lazy(() => import('./components/Errorpage'));
+
+function LandingRoute({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const markReady = () => setReady(true);
+    window.addEventListener("heymint:landing-ready", markReady, { once: true });
+    const frame = window.requestAnimationFrame(() => {
+      if (document.querySelector(".lp-shell")) markReady();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("heymint:landing-ready", markReady);
+    };
+  }, []);
+
+  return (
+    <>
+      <LandingIntro ready={ready} />
+      <Suspense fallback={<div className="min-h-dvh bg-[#090a0b]" aria-hidden="true" />}>
+        {children}
+      </Suspense>
+    </>
+  );
+}
+
 function App() {
 
   return (
@@ -35,7 +62,7 @@ function App() {
         <Routes>
 
 
-          <Route path='/' element={<HeroLayout />}>
+          <Route path='/' element={<LandingRoute><HeroLayout /></LandingRoute>}>
             <Route index element={<Landing />} />
           </Route>
           <Route path='*' element={<Errorpage />} />

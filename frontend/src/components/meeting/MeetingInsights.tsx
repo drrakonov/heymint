@@ -57,7 +57,7 @@ function FallbackSummary({ raw }: { raw: string }) {
 
 function SectionCard({ icon, title, items, emptyText, accent = false }: { icon: React.ReactNode, title: string, items: string[], emptyText: string, accent?: boolean }) {
     return (
-        <div className={`rounded-2xl p-5 ${accent ? 'bg-primary/[.07] border border-primary/15' : 'bg-white/[.035] border border-white/8'}`}>
+        <div className={`rounded-2xl p-5 ${accent ? 'bg-primary/[.06] border border-primary/20' : 'bg-surface-1/70 border border-border'}`}>
             <h3 className={`text-xs font-bold uppercase tracking-widest mb-4 flex items-center gap-2 ${accent ? 'text-primary' : 'text-text-secondary'}`}>
                 {icon} {title}
             </h3>
@@ -381,13 +381,13 @@ export default function MeetingInsights() {
                                 </div>
                             ) : messages.map((msg, idx) => (
                                 <div key={idx} className={`flex gap-3 ${msg.sender === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-                                    <div className={`h-8 w-8 rounded-md flex items-center justify-center shrink-0 text-xs font-bold ${msg.sender === 'user' ? 'bg-surface border border-border text-text-primary' : 'bg-primary text-black'}`}>
+                                    <div className={`h-8 w-8 rounded-md flex items-center justify-center shrink-0 text-xs font-bold ${msg.sender === 'user' ? 'bg-surface-1 border border-border text-text-primary' : 'bg-primary text-primary-foreground'}`}>
                                         {msg.sender === 'user' ? 'U' : <Sparkles size={14} />}
                                     </div>
                                     <div className={`min-w-0 flex-1 p-3 sm:p-4 rounded-2xl max-w-[calc(100%_-_44px)] break-words text-sm leading-relaxed ${
-                                        msg.sender === 'user' 
-                                            ? 'bg-surface border border-border text-text-primary whitespace-pre-wrap'
-                                            : msg.error ? 'bg-red-500/5 border border-red-400/20 text-text-primary' : 'bg-white/[.035] border border-white/10 text-text-primary'
+                                        msg.sender === 'user'
+                                            ? 'bg-surface-1 border border-border text-text-primary whitespace-pre-wrap'
+                                            : msg.error ? 'bg-danger/10 border border-danger/25 text-text-primary' : 'bg-surface/80 border border-border text-text-primary'
                                     }`}>
                                         {msg.sender === 'user' ? msg.text : <ChatAnswer text={msg.text} sources={msg.sources}/>}
                                     </div>
@@ -396,7 +396,7 @@ export default function MeetingInsights() {
                             
                             {isChatLoading && (
                                 <div className="flex gap-3 flex-row">
-                                    <div className="h-8 w-8 rounded-md flex items-center justify-center shrink-0 text-xs font-bold bg-primary text-black">
+                                    <div className="h-8 w-8 rounded-md flex items-center justify-center shrink-0 text-xs font-bold bg-primary text-primary-foreground">
                                         <Sparkles size={14} />
                                     </div>
                                     <div className="p-3 rounded-lg bg-primary/10 border border-primary/20 flex items-center gap-1.5">
@@ -428,12 +428,12 @@ export default function MeetingInsights() {
                                     aria-label="Send message"
                                     onClick={handleSendMessage}
                                     disabled={!chatInput.trim() || isChatLoading || insightStatus !== "ready"}
-                                    className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center bg-primary text-black rounded-md disabled:opacity-50 disabled:bg-surface disabled:text-text-secondary transition-colors"
+                                    className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center bg-primary text-primary-foreground rounded-md disabled:opacity-50 disabled:bg-surface-1 disabled:text-text-secondary transition-colors"
                                 >
                                     <Send size={14} />
                                 </button>
                             </div>
-                            <p className="mt-2 text-[10px] text-text-secondary">Answers use this meeting’s sources. Check important details.{chatInput.length > 1800 && <span className="float-right">{chatInput.length}/2000</span>}</p>
+                            <p className="mt-2 text-[10px] text-text-secondary">Answers use this meeting’s sources. Check important details.{chatInput.length > 1800 && <span className="float-right tabular-nums">{chatInput.length}/2000</span>}</p>
                         </div>
                     </div>
                 </div>

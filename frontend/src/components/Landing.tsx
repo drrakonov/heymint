@@ -22,6 +22,7 @@ function AccessPreview() {
 export default function Landing() {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    window.dispatchEvent(new Event("heymint:landing-ready"));
     const media = gsap.matchMedia();
     media.add("(prefers-reduced-motion: no-preference)", () => {
       gsap.from("[data-hero]", { y:22, stagger:.08, duration:.75, ease:"power3.out", clearProps:"transform" });

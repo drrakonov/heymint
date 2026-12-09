@@ -35,10 +35,10 @@ export default function ChatAnswer({ text, sources = [] }: { text: string; sourc
             <p className="text-[10px] font-semibold uppercase tracking-widest text-text-secondary">Sources</p>
             {sources.map(source => source.kind === "summary"
                 ? <p key={source.id} className="text-xs text-text-secondary">Meeting summary</p>
-                : <details key={source.id} className="rounded-lg border border-white/10 bg-black/10 px-3 py-2">
+                : <details key={source.id} className="rounded-lg border border-border bg-background/70 px-3 py-2">
                     <summary className="cursor-pointer text-xs leading-5 text-text-secondary marker:text-primary">
                         <span className="text-text-primary">{source.speakers?.length ? source.speakers.join(", ") : source.label}</span>
-                        {typeof source.startMs === "number" && <span className="ml-2 text-primary" title="Time from the first transcribed speech in this meeting">{timestamp(source.startMs)}{typeof source.endMs === "number" && `–${timestamp(source.endMs)}`}</span>}
+                        {typeof source.startMs === "number" && <span className="ml-2 tabular-nums text-primary" title="Time from the first transcribed speech in this meeting">{timestamp(source.startMs)}{typeof source.endMs === "number" && `–${timestamp(source.endMs)}`}</span>}
                     </summary>
                     <p className="mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 text-xs leading-6 text-text-secondary">{source.excerpt}</p>
                 </details>)}

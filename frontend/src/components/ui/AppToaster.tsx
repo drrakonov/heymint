@@ -18,13 +18,13 @@ const toneStyles: Record<Toast["type"], { border: string; badge: string; icon: R
     icon: <Loader2 size={14} className="animate-spin" />,
   },
   blank: {
-    border: "rgba(162, 188, 176, 0.20)",
-    badge: "border-white/15 bg-white/5 text-[#a2bcb0]",
+    border: "rgba(161, 165, 164, 0.20)",
+    badge: "border-white/15 bg-white/5 text-[#a1a5a4]",
     icon: <Info size={14} />,
   },
   custom: {
-    border: "rgba(48, 76, 64, 0.9)",
-    badge: "border-white/15 bg-white/5 text-[#a2bcb0]",
+    border: "rgba(38, 40, 43, 0.95)",
+    badge: "border-white/15 bg-white/5 text-[#a1a5a4]",
     icon: <Info size={14} />,
   },
 };
@@ -45,8 +45,8 @@ export default function AppToaster() {
           <ToastBar
             toast={t}
             style={{
-              background: "#14221c",
-              color: "#edf7f2",
+              background: "#111214",
+              color: "#f3f3f3",
               border: `1px solid ${tone.border}`,
               borderRadius: "14px",
               padding: "10px 12px",
@@ -63,7 +63,7 @@ export default function AppToaster() {
                 >
                   {tone.icon}
                 </span>
-                <div className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-[#edf7f2] [&>div]:!m-0 [&>div]:!justify-start">
+                <div className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-[#f3f3f3] [&>div]:!m-0 [&>div]:!justify-start">
                   {message}
                 </div>
                 {t.type !== "loading" && (
@@ -71,7 +71,7 @@ export default function AppToaster() {
                     type="button"
                     onClick={() => toast.dismiss(t.id)}
                     aria-label="Dismiss notification"
-                    className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[#a2bcb0] transition hover:bg-white/10 hover:text-[#edf7f2]"
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[#a1a5a4] transition hover:bg-white/10 hover:text-[#f3f3f3]"
                   >
                     <X size={13} />
                   </button>

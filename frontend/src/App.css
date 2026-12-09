@@ -9,32 +9,32 @@
   --str-video__brand-color3: #38cfa0;
   --str-video__primary-color: #51dcb0;
   --str-video__secondary-color: #a4e7ce;
-  --str-video__base-color1: #edf7f2;
-  --str-video__base-color2: #a9b4af;
-  --str-video__base-color3: #58635e;
-  --str-video__base-color4: #101413;
-  --str-video__base-color5: #111715;
-  --str-video__base-color6: #202925;
-  --str-video__base-color7: #161d19;
-  --str-video__background-color0: #090d0b;
-  --str-video__background-color1: #161d19;
-  --str-video__background-color2: #202925;
-  --str-video__background-color4: #111715;
-  --str-video__background-color5: #26332c;
-  --str-video__text-color1: #edf7f2;
-  --str-video__text-color2: #a9b4af;
-  --str-video__text-color3: #929e97;
-  --str-video__text-color4: #edf7f2;
-  --str-video__button-default-base: #26332c;
-  --str-video__button-default-hover: #34483d;
-  --str-video__button-default-pressed: #18251e;
-  --str-video__button-default-active: #264e40;
-  --str-video__button-default-disabled: #252c28;
-  --str-video__button-primary-base: #26332c;
-  --str-video__button-primary-hover: #315e4b;
-  --str-video__button-primary-pressed: #1e4032;
-  --str-video__button-primary-active: #24634b;
-  --str-video__button-secondary-base: #26332c;
+  --str-video__base-color1: #f3f3f3;
+  --str-video__base-color2: #a1a5a4;
+  --str-video__base-color3: #686d6b;
+  --str-video__base-color4: #0e0f11;
+  --str-video__base-color5: #111214;
+  --str-video__base-color6: #181a1d;
+  --str-video__base-color7: #131417;
+  --str-video__background-color0: #090a0b;
+  --str-video__background-color1: #111214;
+  --str-video__background-color2: #181a1d;
+  --str-video__background-color4: #0e0f11;
+  --str-video__background-color5: #1d2024;
+  --str-video__text-color1: #f3f3f3;
+  --str-video__text-color2: #a1a5a4;
+  --str-video__text-color3: #8c9190;
+  --str-video__text-color4: #f3f3f3;
+  --str-video__button-default-base: #181a1d;
+  --str-video__button-default-hover: #22252a;
+  --str-video__button-default-pressed: #0e0f11;
+  --str-video__button-default-active: #16382b;
+  --str-video__button-default-disabled: #16171a;
+  --str-video__button-primary-base: #181a1d;
+  --str-video__button-primary-hover: #22252a;
+  --str-video__button-primary-pressed: #0e0f11;
+  --str-video__button-primary-active: #16382b;
+  --str-video__button-secondary-base: #181a1d;
   --str-video__info-color: #51dcb0;
   --str-video__info-color--accent: #38cfa0;
   --str-video__overlay-color: rgba(16, 20, 18, .85);
@@ -75,9 +75,9 @@
   flex: 0 0 auto;
   width: auto;
   height: auto;
-  --str-video__composite-button__button-group--background-color: rgba(255,255,255,.07);
-  --str-video__composite-button__button-group-hover--background-color: rgba(255,255,255,.12);
-  --str-video__composite-button__button-group-active-primary--background-color: #264e40;
+  --str-video__composite-button__button-group--background-color: rgba(255,255,255,.06);
+  --str-video__composite-button__button-group-hover--background-color: rgba(255,255,255,.11);
+  --str-video__composite-button__button-group-active-primary--background-color: #16382b;
   --str-video__composite-button__button-group-active-secondary--background-color: #523039;
   --str-video__composite-button__button-group-active-secondary-hover--background-color: #653b45;
   --str-video__composite-button__button-group--border-radius: 12px;
@@ -94,7 +94,7 @@
   min-width: 44px;
   padding: 0;
   border-radius: 11px;
-  color: #edf7f2;
+  color: #f3f3f3;
 }
 
 .meeting-room .str-video__composite-button .str-video__composite-button__button-group .str-video__menu-toggle-button {
@@ -161,7 +161,7 @@
 
 /* Match Stream menus and participant panels to the same solid surfaces. */
 .meeting-room .str-video__composite-button__button-group { border-radius: 12px; box-shadow: none; }
-.str-video__menu-container { max-width: calc(100vw - 24px); background: #202925; border: 1px solid #304c40; border-radius: 16px; }
+.str-video__menu-container { max-width: calc(100vw - 24px); background: #181a1d; border: 1px solid #26282b; border-radius: 16px; }
 .meeting-participants { padding: 12px; }
 .meeting-participants .str-video__participant-list { height: 100%; min-width: 0; }
 .meeting-participants .str-video__search-input__container { min-width: 0; width: 100%; }

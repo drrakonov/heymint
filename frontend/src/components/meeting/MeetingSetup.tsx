@@ -128,7 +128,7 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
             </div>
             <div className="workspace-panel grid min-w-0 w-full max-w-5xl items-center gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10">
                 <div className="min-w-0">
-                    <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/20">
+                    <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-border bg-background">
                         {isCamToggleOn ? <div className="text-center"><span className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-3xl font-medium text-primary">{user?.name?.charAt(0).toUpperCase() || 'H'}</span><p className="mt-4 text-sm">{user?.name}</p><p className="mt-1 text-xs text-text-secondary">Camera is off</p></div> : <VideoPreview className="absolute inset-0 !h-full !w-full object-cover"/>}
                     </div>
                     <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -141,7 +141,7 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
                     <span className="eyebrow">Your waiting room</span>
                     <h1 className="mt-3 text-3xl font-semibold tracking-tight">Ready when you are.</h1>
                     <p className="mt-3 text-sm leading-6 text-text-secondary">Choose your devices, take a moment, and join the conversation.</p>
-                    <div className="mt-6 rounded-xl border border-white/8 bg-white/[.025] px-4 py-3"><p className="text-[10px] uppercase tracking-wider text-text-secondary">Meeting code</p><p className="mt-2 break-all font-mono text-xs text-white/75">{id}</p></div>
+                    <div className="mt-6 rounded-xl border border-border bg-background/80 px-4 py-3"><p className="text-[10px] uppercase tracking-wider text-text-secondary">Meeting code</p><p className="mt-2 break-all font-mono text-xs text-text-primary/85">{id}</p></div>
                     {<>
                         {isMeetingProtected && <div className="mt-5"><label htmlFor="password" className="mb-2 flex items-center gap-2 text-xs text-text-secondary"><LockKeyhole size={13}/> This room requires a password</label><PasswordInput value={password} onChange={e=>setPassword(e.target.value)}/></div>}
                         <Button onClick={handleJoinMeeting} disabled={isJoining} className="mint-button mt-6 h-12 w-full rounded-xl font-semibold disabled:opacity-50"><Video size={16}/>{isJoining ? 'Joining…' : 'Join meeting'}</Button>

@@ -15,7 +15,6 @@ const Loader = () => (
       </div>
     </div>
     <BrandLogo className="w-32"/>
-    <p className="heymint-loader__label">Making room for you<span aria-hidden="true">…</span></p>
     <span className="sr-only">Loading HeyMint. Please wait.</span>
   </div>
 );
