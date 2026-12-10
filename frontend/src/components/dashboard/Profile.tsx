@@ -31,7 +31,25 @@ export default function Profile() {
       </div>
       <div className="space-y-6">
         <section className="workspace-panel p-6"><span className="section-icon"><LockKeyhole size={19}/></span><h2 className="mt-5 text-lg font-semibold tracking-tight">Your meeting privacy</h2><p className="mt-2 text-sm leading-6 text-text-secondary">Access follows the room you join.</p><div className="mt-5 space-y-5"><div className="flex gap-3"><LockKeyhole size={16} className="mt-1 shrink-0 text-primary"/><div><h3 className="text-sm font-medium">Protected meetings</h3><p className="mt-1 text-xs leading-5 text-text-secondary">Insights are available to the host and verified past participants.</p></div></div><div className="flex gap-3"><Globe2 size={16} className="mt-1 shrink-0 text-primary"/><div><h3 className="text-sm font-medium">Free meetings</h3><p className="mt-1 text-xs leading-5 text-text-secondary">Any signed-in user can explore the summary and meeting chat.</p></div></div></div><Link to="/dashboard/help" className="mt-6 flex items-center gap-2 border-t border-white/8 pt-4 text-xs text-primary">About meeting access <ArrowUpRight size={13}/></Link></section>
-        <section className="workspace-panel p-6"><h2 className="text-sm font-semibold">Done for now?</h2><p className="mt-2 text-xs leading-5 text-text-secondary">Sign out of HeyMint on this browser.</p><button disabled={loggingOut} onClick={async()=>{setLoggingOut(true);try{await logout();}finally{setLoggingOut(false);}}} className="workspace-action mt-5 border border-white/10 text-text-secondary hover:border-danger/30 hover:text-danger"><LogOut size={15}/>{loggingOut ? "Signing out…" : "Sign out"}</button></section>
+        <section className="workspace-panel p-6">
+          <h2 className="text-sm font-semibold">Done for now?</h2>
+          <p className="mt-2 text-xs leading-5 text-text-secondary">Sign out of HeyMint on this browser.</p>
+          <button
+            disabled={loggingOut}
+            onClick={async () => {
+              setLoggingOut(true);
+              try {
+                await logout();
+              } finally {
+                setLoggingOut(false);
+              }
+            }}
+            className="workspace-action hollow-pill hollow-danger mt-5"
+          >
+            <LogOut size={15} />
+            {loggingOut ? "Signing out…" : "Sign out"}
+          </button>
+        </section>
       </div>
     </div>
   </div>;

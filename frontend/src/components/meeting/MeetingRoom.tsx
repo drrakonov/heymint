@@ -79,7 +79,10 @@ const MeetingRoom = () => {
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2" role="group" aria-label="Meeting view and participants">
           <DropdownMenu>
-            <DropdownMenuTrigger aria-label={`Change layout: ${labels[layout]}`} className="surface-control flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-xs text-white/75 focus-visible:outline-2 focus-visible:outline-primary">
+            <DropdownMenuTrigger
+              aria-label={`Change layout: ${labels[layout]}`}
+              className="surface-control flex h-10 items-center gap-1.5 px-3.5 text-xs focus-visible:outline-2 focus-visible:outline-primary"
+            >
               <LayoutGrid size={17}/><span className="hidden md:inline">{labels[layout]}</span><ChevronDown size={13}/>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="rounded-2xl border border-border bg-popover p-1 text-text-primary shadow-2xl">
@@ -91,10 +94,22 @@ const MeetingRoom = () => {
             </DropdownMenuContent>
           </DropdownMenu>
           <span className="meeting-stats-control"><CallStatsButton /></span>
-          <button onClick={() => setShowParticipants(value => !value)} className={cn("surface-control flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white/75", showParticipants && "border-primary/30 bg-primary/15 text-primary")} aria-label="Toggle participants" aria-expanded={showParticipants}>
-            {showParticipants ? <PanelRight size={17}/> : <Users size={17}/>}
+          <button
+            onClick={() => setShowParticipants(value => !value)}
+            className="surface-control flex h-10 w-10 shrink-0 items-center justify-center"
+            aria-label="Toggle participants"
+            aria-expanded={showParticipants}
+          >
+            {showParticipants ? <PanelRight size={17} /> : <Users size={17} />}
           </button>
-          <button onClick={copyCode} className="surface-control flex h-10 items-center gap-2 rounded-xl px-3 text-xs text-white/65" aria-label="Copy joining link"><Copy size={14}/><span className="hidden sm:block">Copy invite</span></button>
+          <button
+            onClick={copyCode}
+            className="surface-control flex h-10 items-center gap-2 px-3.5 text-xs"
+            aria-label="Copy joining link"
+          >
+            <Copy size={14} />
+            <span className="hidden sm:block">Copy invite</span>
+          </button>
         </div>
       </header>
 

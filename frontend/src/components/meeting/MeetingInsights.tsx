@@ -243,11 +243,11 @@ export default function MeetingInsights() {
         <div ref={pageRef} className={`insights-page mint-app-bg min-h-dvh p-4 font-sans text-text-primary md:p-8 ${activePanel === "chat" ? "insights-chat-mode" : ""}`}>
             <div className="insights-header w-full max-w-7xl mx-auto mb-5 flex shrink-0 items-center justify-between">
                 <div className="flex items-center gap-4">
-                    <Button 
+                    <Button
                         aria-label="Back to meetings"
-                        variant="ghost" 
+                        variant="ghost"
                         onClick={() => navigate('/dashboard/meetings')}
-                        className="surface-control h-auto rounded-full p-2 text-text-secondary hover:text-text-primary"
+                        className="surface-control h-10 w-10 p-0"
                     >
                         <ArrowLeft size={20} />
                     </Button>
@@ -408,7 +408,19 @@ export default function MeetingInsights() {
                             )}
                         </div>
 
-                        {insightStatus === "ready" && messages.length === 1 && <div className="chat-suggestions flex shrink-0 flex-wrap gap-2 px-4 pb-4">{["What did we decide?", "What are the next steps?", "Summarize the key points"].map(question=><button key={question} onClick={()=>setChatInput(question)} className="rounded-full border border-primary/15 bg-primary/5 px-3 py-2 text-xs text-text-secondary hover:text-primary">{question}</button>)}</div>}
+                        {insightStatus === "ready" && messages.length === 1 && (
+                            <div className="chat-suggestions flex shrink-0 flex-wrap gap-2 px-4 pb-4">
+                                {["What did we decide?", "What are the next steps?", "Summarize the key points"].map((question) => (
+                                    <button
+                                        key={question}
+                                        onClick={() => setChatInput(question)}
+                                        className="hollow-pill px-4 py-2 text-xs"
+                                    >
+                                        {question}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         <div className="chat-composer shrink-0 border-t border-border p-3 sm:p-4">
                             <div className="relative">
                                 <input 

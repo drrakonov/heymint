@@ -157,9 +157,36 @@ const Meetings = () => {
             <div>
                 <PageHeader eyebrow="Meeting library" title="Every conversation, together." description="Find a room, share an invite, or revisit a past meeting." action={<Link to="/dashboard/addmeeting" className="workspace-action mint-button"><Plus size={16}/> New meeting</Link>}/>
                 <div className="meeting-tabs">
-                    <button onClick={() => setActiveTab("upcoming")} className={`flex items-center whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "upcoming" ? "bg-primary text-primary-foreground" : "text-text-secondary hover:text-text-primary"}`}>Upcoming <span className="ml-2 tabular-nums opacity-65">{meetings.filter(m=>!m.isComplete && !m.isExpired && !m.isDraft).length}</span></button>
-                    <button onClick={() => setActiveTab("drafts")} className={`rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "drafts" ? "bg-primary text-primary-foreground" : "text-text-secondary hover:text-text-primary"}`}>Drafts <span className="ml-2 tabular-nums opacity-65">{meetings.filter(m => m.isDraft && m.createdById === user?.id).length}</span></button>
-                    <button onClick={() => setActiveTab("past")} className={`flex items-center whitespace-nowrap gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${activeTab === "past" ? "bg-primary text-primary-foreground" : "text-text-secondary hover:text-text-primary"}`}><Sparkles size={14}/> Past <span className="ml-1 tabular-nums opacity-65">{meetings.filter(m=>m.isComplete || m.isExpired).length}</span></button>
+                    <button
+                        aria-pressed={activeTab === "upcoming"}
+                        onClick={() => setActiveTab("upcoming")}
+                        className="flex items-center justify-center whitespace-nowrap px-3 py-2 text-xs font-semibold"
+                    >
+                        Upcoming
+                        <span className="ml-2 tabular-nums opacity-65">
+                            {meetings.filter(m => !m.isComplete && !m.isExpired && !m.isDraft).length}
+                        </span>
+                    </button>
+                    <button
+                        aria-pressed={activeTab === "drafts"}
+                        onClick={() => setActiveTab("drafts")}
+                        className="flex items-center justify-center whitespace-nowrap px-3 py-2 text-xs font-semibold"
+                    >
+                        Drafts
+                        <span className="ml-2 tabular-nums opacity-65">
+                            {meetings.filter(m => m.isDraft && m.createdById === user?.id).length}
+                        </span>
+                    </button>
+                    <button
+                        aria-pressed={activeTab === "past"}
+                        onClick={() => setActiveTab("past")}
+                        className="flex items-center justify-center whitespace-nowrap gap-1.5 px-3 py-2 text-xs font-semibold"
+                    >
+                        <Sparkles size={14} /> Past
+                        <span className="ml-1 tabular-nums opacity-65">
+                            {meetings.filter(m => m.isComplete || m.isExpired).length}
+                        </span>
+                    </button>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-3 mb-8">

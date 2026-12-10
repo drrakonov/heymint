@@ -123,8 +123,18 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
         <div className="auth-layout mint-app-bg flex min-h-dvh flex-col items-center justify-center p-4 text-text-primary sm:p-8">
             <BrandLogo className="mb-6 w-28"/>
             <div className="mb-6 flex w-full max-w-5xl items-center justify-between gap-4">
-                <button onClick={()=>navigate('/dashboard/meetings')} className="flex items-center gap-2 text-xs text-text-secondary hover:text-white"><ArrowLeft size={15}/> Back to meetings</button>
-                <button onClick={copyInviteLink} className="surface-control flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs text-primary"><Copy size={14}/> Copy invite</button>
+                <button
+                    onClick={() => navigate('/dashboard/meetings')}
+                    className="hollow-pill flex h-10 items-center gap-2 px-4 text-xs"
+                >
+                    <ArrowLeft size={15} /> Back to meetings
+                </button>
+                <button
+                    onClick={copyInviteLink}
+                    className="surface-control flex h-10 items-center gap-2 px-4 text-xs"
+                >
+                    <Copy size={14} /> Copy invite
+                </button>
             </div>
             <div className="workspace-panel grid min-w-0 w-full max-w-5xl items-center gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10">
                 <div className="min-w-0">
