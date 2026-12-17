@@ -31,16 +31,16 @@ export default function ChatAnswer({ text, sources = [] }: { text: string; sourc
                 }}
             >{text}</ReactMarkdown>
         </div>
-        {sources.length > 0 && <div className="mt-4 space-y-2 border-t border-white/10 pt-3" aria-label="Answer sources">
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-text-secondary">Sources</p>
+        {sources.length > 0 && <div className="mt-4 space-y-2 border-t border-border/70 pt-3.5" aria-label="Answer sources">
+            <p className="text-xs font-medium text-text-secondary">Sources</p>
             {sources.map(source => source.kind === "summary"
                 ? <p key={source.id} className="text-xs text-text-secondary">Meeting summary</p>
-                : <details key={source.id} className="rounded-lg border border-border bg-background/70 px-3 py-2">
+                : <details key={source.id} className="rounded-xl border border-border bg-surface-1/60 px-3.5 py-2.5 transition-colors open:border-[#363a42]">
                     <summary className="cursor-pointer text-xs leading-5 text-text-secondary marker:text-primary">
-                        <span className="text-text-primary">{source.speakers?.length ? source.speakers.join(", ") : source.label}</span>
+                        <span className="font-medium text-text-primary">{source.speakers?.length ? source.speakers.join(", ") : source.label}</span>
                         {typeof source.startMs === "number" && <span className="ml-2 tabular-nums text-primary" title="Time from the first transcribed speech in this meeting">{timestamp(source.startMs)}{typeof source.endMs === "number" && `–${timestamp(source.endMs)}`}</span>}
                     </summary>
-                    <p className="mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 text-xs leading-6 text-text-secondary">{source.excerpt}</p>
+                    <p className="mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-primary/35 pl-3 text-xs leading-6 text-text-secondary">{source.excerpt}</p>
                 </details>)}
         </div>}
     </div>;
