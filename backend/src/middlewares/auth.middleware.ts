@@ -18,10 +18,15 @@ const authLoginSchema = z.object({
 });
 
 const updateProfile = z.object({
-    newName: z.string()
-        .max(20, "Username must be 20 characters or less")
-        .min(3, "Username must be at least 3 characters"),
-    id: z.string().uuid("Invalid user ID")
+    newName: z.string({ error: "Username is required" })
+        .trim()
+        .refine((val) => !/[\u0000-\u001F\u007F]/.test(val), "Username contains invalid characters")
+        .transform((val) => val.replace(/ {2,}/g, " "))
+        .pipe(
+            z.string()
+                .min(3, "Username must be at least 3 characters")
+                .max(20, "Username must be 20 characters or less")
+        ),
 });
 
 const validateBody = (schema: z.ZodTypeAny, fallbackMessage = "Validation error") =>
@@ -58,6 +63,9 @@ export const authenticate = (req: Request, res: Response, next: NextFunction): a
     try {
 
         const decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET!) as JwtPayload
+        if (typeof decoded?.userId !== "string" || !decoded.userId) {
+            return res.status(401).json({ message: "Invalid token" });
+        }
         req.user = { id: decoded.userId };
         next();
 

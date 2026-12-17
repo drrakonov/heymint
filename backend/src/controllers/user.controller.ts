@@ -1,5 +1,5 @@
 import { isMeetingExpired } from "../utils/meetingLifecycle";
-import { PrismaClient } from "@prisma/client"
+import { Prisma, PrismaClient } from "@prisma/client"
 import { Response, Request } from "express"
 import { DashboardMyMeetings, DashboardStats } from "../utils/Types";
 
@@ -115,22 +115,41 @@ export const getAllMeetingToDashboard = async (req: any, res: Response): Promise
 }
 
 
-export const updateUserProfile = async (req: Request, res: Response): Promise<any> => {
+export const updateUserProfile = async (req: any, res: Response): Promise<any> => {
     try {
-        const { newName, id } = req.body;
-        if(!newName || !id) return res.status(400).json({ success: false, message: "All fields are required" });
+        const userId = req.user?.id;
+        if (!userId) {
+            return res.status(401).json({ success: false, message: "User is not authenticated" });
+        }
+
+        const rawName = req.body?.newName;
+        const newName = typeof rawName === "string" ? rawName.trim().replace(/ {2,}/g, " ") : "";
+        if (newName.length < 3 || newName.length > 20) {
+            return res.status(400).json({ success: false, message: "Username must be between 3 and 20 characters" });
+        }
+
         const user = await prisma.user.update({
             where: {
-                id,
-            }, 
-            data: {
-                name: newName
+                id: userId,
             },
-        })
-        
-        return res.status(200).json({ success: true, message: "Profile updated successfully" });
+            data: {
+                name: newName,
+            },
+            select: {
+                id: true,
+                name: true,
+            },
+        });
 
-    }catch(err) {
-        return res.status(500).json({ success: false, message: "Internal server error" })
+        return res.status(200).json({
+            success: true,
+            message: "Profile updated successfully",
+            user,
+        });
+    } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
+            return res.status(404).json({ success: false, message: "User not found" });
+        }
+        return res.status(500).json({ success: false, message: "Internal server error" });
     }
 }
