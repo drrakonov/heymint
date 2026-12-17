@@ -20,7 +20,7 @@ export const GreenButton = ({
 }: GreenButtonProps) => {
   const navigate = useNavigate();
 
-  const baseStyles = "inline-flex items-center justify-center px-4 py-2 rounded-full font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 active:scale-[0.98]";
+  const baseStyles = "inline-flex items-center justify-center px-4 py-2 rounded-full font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35 active:scale-[0.98]";
   const variantStyles = {
     primary: "mint-button",
     secondary: "bg-green-100 text-green-800 hover:bg-green-200",

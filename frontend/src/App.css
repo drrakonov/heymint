@@ -42,7 +42,7 @@
 
 .str-video__device-settings { font-family: inherit; }
 .str-video__avatar--initials-fallback { color: #08271d; }
-.str-video :focus-visible { outline-color: #51dcb0; }
+.str-video :focus-visible { outline-color: rgba(255, 255, 255, 0.35); }
 .str-video input { accent-color: #51dcb0; }
 
 /* Keep Stream's split device controls intact; only size their actual buttons. */
@@ -111,7 +111,7 @@
 }
 
 .meeting-room .str-video__composite-button button:focus-visible {
-  outline: 2px solid #a4e7ce;
+  outline: 2px solid rgba(255, 255, 255, 0.35);
   outline-offset: 2px;
 }
 

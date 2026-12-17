@@ -11,7 +11,7 @@ const ProfileLogo = () => {
 
   return (
     <button
-      className="surface-control rounded-full p-1 transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+      className="surface-control rounded-full p-1 transition-colors focus-visible:outline-2 focus-visible:outline-white/35"
       onClick={() => navigate("/dashboard/profile")}
       aria-label="View Profile"
       type="button"

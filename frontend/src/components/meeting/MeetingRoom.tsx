@@ -81,13 +81,13 @@ const MeetingRoom = () => {
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={`Change layout: ${labels[layout]}`}
-              className="surface-control flex h-10 items-center gap-1.5 px-3.5 text-xs focus-visible:outline-2 focus-visible:outline-primary"
+              className="surface-control flex h-10 items-center gap-1.5 px-3.5 text-xs focus-visible:outline-2 focus-visible:outline-white/35"
             >
               <LayoutGrid size={17}/><span className="hidden md:inline">{labels[layout]}</span><ChevronDown size={13}/>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="rounded-2xl border border-border bg-popover p-1 text-text-primary shadow-2xl">
               {(Object.keys(labels) as CallLayoutType[]).map(item => (
-                <DropdownMenuItem key={item} onClick={() => setLayout(item)} className="m-1 cursor-pointer rounded-xl px-3 py-2 focus:bg-primary/10 focus:text-primary">
+                <DropdownMenuItem key={item} onClick={() => setLayout(item)} className="m-1 cursor-pointer rounded-xl px-3 py-2 focus:bg-surface-2 focus:text-text-primary">
                   {labels[item]}
                 </DropdownMenuItem>
               ))}
