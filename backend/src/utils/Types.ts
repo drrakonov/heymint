@@ -20,7 +20,6 @@ export const meetingInputType = z.object({
 });
 
 export type Meeting = {
-  meetingId: string
   title: string
   hostName: string
   description: string
@@ -28,9 +27,8 @@ export type Meeting = {
   isProtected: boolean
   meetingTime?: string
   isInstant?: boolean
-  participantCount?: number
-  meetingCode: string
-  createdById: string
+  meetingCode?: string
+  isOwner: boolean
   isComplete: boolean
   isExpired: boolean
   isDraft: boolean

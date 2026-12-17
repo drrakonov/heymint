@@ -6,7 +6,7 @@ import { getAllMeetingToDashboard, getDashboardStats, getUserInfo, updateUserPro
 const router = express.Router();
 
 router.get("/me", authenticate, expressAsyncHandler(getUserInfo));
-router.post("/update-user", validateUpdateProfile, expressAsyncHandler(updateUserProfile))
+router.post("/update-user", authenticate, validateUpdateProfile, expressAsyncHandler(updateUserProfile));
 router.get("/get-dashboard-stats", authenticate, expressAsyncHandler(getDashboardStats));
 router.get("/get-dashboard-allmeetings", authenticate, expressAsyncHandler(getAllMeetingToDashboard));
 

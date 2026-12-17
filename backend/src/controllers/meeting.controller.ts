@@ -3,7 +3,15 @@ import { isMeetingExpired } from "../utils/meetingLifecycle";
 import { UserRequest } from "@stream-io/node-sdk"
 import { Request, Response } from "express";
 import { Prisma, PrismaClient } from "@prisma/client";
-import { Meeting } from "../utils/Types";
+import {
+    buildMeetingFilterWhere,
+    buildMeetingTabWhere,
+    buildMeetingVisibilityWhere,
+    getExpiryCutoff,
+    getMeetingOrderBy,
+    parseMeetingListQuery,
+    toVisibleMeetingDTO,
+} from "../services/meetingVisibility.service";
 import { streamClient } from "../utils/streamClient";
 
 
@@ -90,53 +98,86 @@ export const getAllMeetings = async (req: Request, res: Response): Promise<any> 
             return res.status(401).json({ success: false, message: "User is not authenticated" });
         }
 
-        const meeting = await prisma.meeting.findMany({
-            where: {
-                isDeleted: false
-            },
-            select: {
-                id: true,
-                title: true,
-                desc: true,
-                isProtected: true,
-                createdAt: true,
-                startingTime: true,
-                isScheduled: true,
-                startedAt: true,
-                createdBy: {
-                    select: {
-                        name: true
-                    }
+        const query = parseMeetingListQuery(req.query as Record<string, unknown>);
+        const now = Date.now();
+        const expiryCutoff = getExpiryCutoff(now);
+
+        const visibilityWhere = buildMeetingVisibilityWhere(userId, expiryCutoff);
+        const filteredWhere = buildMeetingFilterWhere(query, userId, expiryCutoff);
+        const upcomingTabWhere = buildMeetingTabWhere("upcoming", userId, expiryCutoff)!;
+        const draftsTabWhere = buildMeetingTabWhere("drafts", userId, expiryCutoff)!;
+        const pastTabWhere = buildMeetingTabWhere("past", userId, expiryCutoff)!;
+
+        const [
+            rows,
+            total,
+            upcomingCount,
+            draftsCount,
+            pastCount,
+            mineCount,
+            mineUpcomingCount,
+            pastInsightsCount,
+        ] = await Promise.all([
+            prisma.meeting.findMany({
+                where: filteredWhere,
+                orderBy: getMeetingOrderBy(query.tab),
+                skip: (query.page - 1) * query.limit,
+                take: query.limit,
+                select: {
+                    title: true,
+                    desc: true,
+                    isProtected: true,
+                    startingTime: true,
+                    isScheduled: true,
+                    startedAt: true,
+                    createdBy: {
+                        select: {
+                            name: true,
+                        },
+                    },
+                    createdById: true,
+                    isComplete: true,
+                    meetingCode: true,
+                    participants: {
+                        where: { userId },
+                        take: 1,
+                        select: { id: true },
+                    },
                 },
-                createdById: true,
-                isComplete: true,
-                meetingCode: true,
-                participants: {
-                    where: { userId },
-                    take: 1,
-                    select: { id: true }
-                }
+            }),
+            prisma.meeting.count({ where: filteredWhere }),
+            prisma.meeting.count({ where: { AND: [visibilityWhere, upcomingTabWhere] } }),
+            prisma.meeting.count({ where: { AND: [visibilityWhere, draftsTabWhere] } }),
+            prisma.meeting.count({ where: { AND: [visibilityWhere, pastTabWhere] } }),
+            prisma.meeting.count({ where: { isDeleted: false, createdById: userId } }),
+            prisma.meeting.count({ where: { AND: [{ isDeleted: false, createdById: userId }, upcomingTabWhere] } }),
+            prisma.meeting.count({ where: { AND: [visibilityWhere, { isComplete: true }] } }),
+        ]);
+
+        const meetings = rows.map((row) => toVisibleMeetingDTO(row, userId, now));
+        const totalPages = total === 0 ? 0 : Math.ceil(total / query.limit);
+
+        return res.status(200).json({
+            success: true,
+            message: "Fetched meetings",
+            meetings,
+            pagination: {
+                page: query.page,
+                limit: query.limit,
+                total,
+                totalPages,
+                hasNextPage: query.page < totalPages,
+                hasPrevPage: query.page > 1 && totalPages > 0,
+            },
+            counts: {
+                upcoming: upcomingCount,
+                drafts: draftsCount,
+                past: pastCount,
+                mine: mineCount,
+                mineUpcoming: mineUpcomingCount,
+                pastInsights: pastInsightsCount,
             },
         });
-
-        const meetings: Meeting[] = meeting.map((m : any) => ({
-            meetingId: m.id,
-            title: m.title,
-            description: m.desc,
-            type: m.isProtected ? "Protected" : "Free",
-            hostName: m.createdBy.name,
-            meetingTime: String(m.startingTime),
-            isProtected: m.isProtected,
-            isInstant: m.isScheduled ? false : true,
-            meetingCode: m.meetingCode,
-            createdById: m.createdById,
-            isComplete: m.isComplete,
-            isExpired: isMeetingExpired(m),
-            isDraft: !m.isScheduled && !m.startedAt && !m.isComplete,
-            canAccessInsights: !isMeetingExpired(m) && (!m.isProtected || m.createdById === userId || m.participants.length > 0)
-        }))
-
-        res.status(200).json({ success: true, message: "Fetched all the meetings", meetings });
     } catch (err) {
         console.log("Failed to get meetings", err);
         return res.status(500).json({ success: false, message: "failed to get all the meetings" });
@@ -197,14 +238,15 @@ export const isProtectedMeetingValidation = async (req: Request, res: Response):
             select: {
                 isProtected: true,
                 createdById: true,
-                isComplete: true
+                isComplete: true,
+                isDeleted: true,
             },
             where: {
                 meetingCode: meetingCode,
             }
         })
 
-        if (!meeting) {
+        if (!meeting || meeting.isDeleted) {
             return res.status(404).json({ success: false, message: "Meeting not found" });
         }
 
