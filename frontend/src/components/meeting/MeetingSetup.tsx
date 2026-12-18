@@ -13,8 +13,9 @@ import { Switch } from "../ui/switch";
 import { Copy, MicOff, VideoOff, ArrowLeft, LockKeyhole, Video } from "lucide-react";
 import { getMeetingJoinLink } from "@/lib/meetingLinks";
 
-const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
+const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected, skipAutoRecording = false }: {
     isMeetingProtected: boolean;
+    skipAutoRecording?: boolean;
     setIsSetUpComplete: (value: boolean) => void
 }) => {
     const [isMicToggleOn, setIsMicToggleOn] = useState(true);
@@ -48,7 +49,7 @@ const MeetingSetup = ({ setIsSetUpComplete, isMeetingProtected }: {
             isMicToggleOn ? call.microphone.disable() : call.microphone.enable(),
             isCamToggleOn ? call.camera.disable() : call.camera.enable(),
         ]);
-        await enterMeeting(call, user.id);
+        await enterMeeting(call, user.id, { skipAutoRecording });
         setIsSetUpComplete(true);
     };
 

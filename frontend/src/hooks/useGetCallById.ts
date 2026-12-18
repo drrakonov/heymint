@@ -11,6 +11,8 @@ export const useGetCallById = (id: string) => {
     const [isCallLoading, setIsCallLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [passwordRequired, setPasswordRequired] = useState(false);
+    const [isHost, setIsHost] = useState(false);
+    const [recordingStoppedByHost, setRecordingStoppedByHost] = useState(false);
     const [attempt, setAttempt] = useState(0);
     const client = useStreamVideoClient();
     const userId = useUserStore(state => state.user?.id);
@@ -30,12 +32,18 @@ export const useGetCallById = (id: string) => {
                 });
                 if (cancelled) return;
                 room = client.call("default", id);
+                const transcriptionMode = data.recordingStoppedByHost ? "available" : "auto-on";
                 await withTimeout(data.isHost ? room.getOrCreate({ data: { starts_at: data.startingTime, settings_override: {
                     session: { inactivity_timeout_seconds: 120 },
-                    transcription: { mode: "auto-on", language: "auto" },
+                    transcription: { mode: transcriptionMode, language: "auto" },
                 } } }) : room.get());
                 if (room.state.endedAt) throw new Error("This meeting has already ended.");
-                if (!cancelled) { setPasswordRequired(data.passwordRequired); setCall(room); }
+                if (!cancelled) {
+                    setPasswordRequired(Boolean(data.passwordRequired));
+                    setIsHost(Boolean(data.isHost));
+                    setRecordingStoppedByHost(Boolean(data.recordingStoppedByHost));
+                    setCall(room);
+                }
             } catch (error) {
                 if (!cancelled) setError(axios.isAxiosError(error)
                     ? error.response?.data?.message || "We couldn’t reach your meeting. Please try again."
@@ -55,5 +63,13 @@ export const useGetCallById = (id: string) => {
         };
     }, [client, id, userId, attempt]);
 
-    return { call, isCallLoading, error, passwordRequired, retry: () => setAttempt(n => n + 1) };
+    return {
+        call,
+        isCallLoading,
+        error,
+        passwordRequired,
+        isHost,
+        recordingStoppedByHost,
+        retry: () => setAttempt(n => n + 1),
+    };
 };

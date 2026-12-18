@@ -2,20 +2,24 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { Job, UnrecoverableError, Worker } from "bullmq";
 import { parseStreamSpeech } from "../utils/parseStreamTranscript";
-import { generateAndStoreMeetingSummary } from "../services/meetingSummary.service";
+import {
+    computeSegmentIdsFingerprint,
+    generateAndStoreMeetingSummary as defaultGenerateAndStoreMeetingSummary,
+    SummarySnapshotChangedError,
+} from "../services/meetingSummary.service";
 import { meetingTrace, traceError, traceRuntime } from "../utils/meetingTrace";
 import {
     closeTranscriptionQueue,
     createRedisConnectionOptions,
-    enqueueTranscriptionJob,
+    enqueueTranscriptionJob as defaultEnqueueTranscriptionJob,
     getTranscriptionWorkerConfig,
     TRANSCRIPTION_QUEUE_NAME,
     TranscriptionJobPayload,
 } from "../queues/transcription.queue";
 
-const prisma = new PrismaClient();
+const defaultPrisma = new PrismaClient();
 
-type ClaimedJob = {
+export type ClaimedJob = {
     id: string;
     meetingId: string;
     sessionId: string;
@@ -40,7 +44,7 @@ const getErrorMessage = (error: unknown) => {
     return String(error);
 };
 
-const downloadTranscript = async (url: string, timeoutMs: number) => {
+const defaultDownloadTranscript = async (url: string, timeoutMs: number) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -55,37 +59,6 @@ const downloadTranscript = async (url: string, timeoutMs: number) => {
     }
 };
 
-const parseTranscript = async (job: ClaimedJob, rawTranscript: string): Promise<ParsedSegment[]> => {
-    const meeting = await prisma.meeting.findUnique({
-        where: { id: job.meetingId },
-        select: { startingTime: true, createdAt: true }
-    });
-    const baseTime = (meeting?.startingTime || meeting?.createdAt || new Date()).getTime();
-
-    const speech = parseStreamSpeech(rawTranscript, baseTime);
-    if (!speech.length) return [];
-
-    const speakerIds = [...new Set(speech.map((line) => line.speaker_id))];
-    const users = await prisma.user.findMany({
-        where: { id: { in: speakerIds } },
-        select: { id: true, name: true }
-    });
-    const speakerNames = new Map(users.map((user) => [user.id, user.name]));
-    const transcriptStartedAt = speech[0].startedAt.getTime();
-
-    return speech.map((line, sequence) => ({
-        sequence,
-        sessionId: job.sessionId,
-        speakerId: line.speaker_id,
-        speakerName: speakerNames.get(line.speaker_id) ?? null,
-        startedAt: line.startedAt,
-        endedAt: line.endedAt,
-        startMs: Math.max(0, line.startedAt.getTime() - transcriptStartedAt),
-        endMs: Math.max(0, line.endedAt.getTime() - transcriptStartedAt),
-        text: line.text!.trim()
-    }));
-};
-
 const formatElapsedTime = (milliseconds: number) => {
     const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
     const hours = Math.floor(totalSeconds / 3600);
@@ -94,175 +67,257 @@ const formatElapsedTime = (milliseconds: number) => {
     return [hours, minutes, seconds].map((value) => String(value).padStart(2, "0")).join(":");
 };
 
-const markJobFailed = async (jobId: string, meetingId: string, attempts: number, maxAttempts: number, error: unknown) => {
-    try {
-        const updated = await prisma.transcriptionJob.updateMany({
-            where: { id: jobId },
-            data: {
-                status: "FAILED",
-                attempts,
-                lastError: getErrorMessage(error).slice(0, 4000)
+export interface TranscriptionWorkerDeps {
+    prisma?: PrismaClient;
+    downloadTranscript?: (url: string, timeoutMs: number) => Promise<string>;
+    generateAndStoreMeetingSummary?: typeof defaultGenerateAndStoreMeetingSummary;
+    enqueueTranscriptionJob?: typeof defaultEnqueueTranscriptionJob;
+}
+
+export function createTranscriptionWorkerHandlers(deps: TranscriptionWorkerDeps = {}) {
+    const prisma = deps.prisma ?? defaultPrisma;
+    const downloadTranscript = deps.downloadTranscript ?? defaultDownloadTranscript;
+    const generateAndStoreMeetingSummary = deps.generateAndStoreMeetingSummary ?? defaultGenerateAndStoreMeetingSummary;
+    const enqueueTranscriptionJob = deps.enqueueTranscriptionJob ?? defaultEnqueueTranscriptionJob;
+
+    const parseTranscript = async (job: ClaimedJob, rawTranscript: string): Promise<ParsedSegment[]> => {
+        const meeting = await prisma.meeting.findUnique({
+            where: { id: job.meetingId },
+            select: { startingTime: true, createdAt: true },
+        });
+        const baseTime = (meeting?.startingTime || meeting?.createdAt || new Date()).getTime();
+
+        const speech = parseStreamSpeech(rawTranscript, baseTime);
+        if (!speech.length) return [];
+
+        const speakerIds = [...new Set(speech.map((line) => line.speaker_id))];
+        const users = await prisma.user.findMany({
+            where: { id: { in: speakerIds } },
+            select: { id: true, name: true },
+        });
+        const speakerNames = new Map(users.map((user) => [user.id, user.name]));
+        const transcriptStartedAt = speech[0].startedAt.getTime();
+
+        return speech.map((line, sequence) => ({
+            sequence,
+            sessionId: job.sessionId,
+            speakerId: line.speaker_id,
+            speakerName: speakerNames.get(line.speaker_id) ?? null,
+            startedAt: line.startedAt,
+            endedAt: line.endedAt,
+            startMs: Math.max(0, line.startedAt.getTime() - transcriptStartedAt),
+            endMs: Math.max(0, line.endedAt.getTime() - transcriptStartedAt),
+            text: line.text!.trim(),
+        }));
+    };
+
+    const markJobFailed = async (jobId: string, meetingId: string, attempts: number, maxAttempts: number, error: unknown) => {
+        try {
+            const updated = await prisma.transcriptionJob.updateMany({
+                where: { id: jobId },
+                data: {
+                    status: "FAILED",
+                    attempts,
+                    lastError: getErrorMessage(error).slice(0, 4000),
+                },
+            });
+            meetingTrace("worker.failure_saved", {
+                jobId,
+                meetingId,
+                updatedRows: updated.count,
+                attempt: attempts,
+                willRetry: attempts < maxAttempts,
+            });
+        } catch (dbError) {
+            meetingTrace("worker.failure_save_error", { jobId, meetingId, ...traceError(dbError) });
+        }
+    };
+
+    const processJob = async (job: ClaimedJob, downloadTimeoutMs: number) => {
+        const trace = { jobId: job.id, meetingId: job.meetingId, sessionId: job.sessionId, attempt: job.attempt };
+        meetingTrace("worker.download_started", trace);
+
+        const rawTranscript = await downloadTranscript(job.transcriptionUrl, downloadTimeoutMs);
+        meetingTrace("worker.download_finished", { ...trace, characters: rawTranscript.length });
+
+        const segments = await parseTranscript(job, rawTranscript);
+        meetingTrace("worker.transcript_parsed", { ...trace, segments: segments.length });
+
+        if (!segments.length) {
+            await prisma.transcriptionJob.update({
+                where: { id: job.id },
+                data: { status: "COMPLETED", lastError: null },
+            });
+            meetingTrace("worker.no_speech", { ...trace, outcome: "COMPLETED", retry: false });
+            return;
+        }
+
+        await prisma.$transaction(async (transaction) => {
+            await transaction.$queryRaw`SELECT id FROM "Meeting" WHERE id = ${job.meetingId} FOR UPDATE`;
+            await transaction.transcriptSegment.deleteMany({ where: { transcriptionJobId: job.id } });
+            await transaction.transcriptSegment.createMany({
+                data: segments.map((segment) => ({
+                    ...segment,
+                    meetingId: job.meetingId,
+                    transcriptionJobId: job.id,
+                })),
+            });
+        });
+
+        meetingTrace("worker.segments_stored", { ...trace, segments: segments.length });
+
+        for (let summaryAttempt = 0; summaryAttempt < 3; summaryAttempt++) {
+            const meetingSegments = await prisma.transcriptSegment.findMany({
+                where: { meetingId: job.meetingId },
+                orderBy: [{ startedAt: "asc" }, { transcriptionJobId: "asc" }, { sequence: "asc" }, { id: "asc" }],
+            });
+            const meetingStartedAt = meetingSegments[0]?.startedAt.getTime();
+            if (meetingStartedAt === undefined) throw new Error("Meeting transcript is empty after persistence");
+
+            const segmentFingerprint = computeSegmentIdsFingerprint(meetingSegments.map((segment) => segment.id));
+            const formattedLines: string[] = [];
+            for (let i = 0; i < meetingSegments.length; i++) {
+                const segment = meetingSegments[i];
+                const prev = i > 0 ? meetingSegments[i - 1] : null;
+                if (prev && prev.transcriptionJobId !== segment.transcriptionJobId) {
+                    const gapStartMs = prev.endedAt.getTime() - meetingStartedAt;
+                    const gapEndMs = segment.startedAt.getTime() - meetingStartedAt;
+                    if (gapEndMs - gapStartMs >= 1000) {
+                        formattedLines.push(
+                            `[Unrecorded interval: ${formatElapsedTime(gapStartMs)} - ${formatElapsedTime(gapEndMs)} (no transcript recorded)]`
+                        );
+                    }
+                }
+                const startMs = segment.startedAt.getTime() - meetingStartedAt;
+                const endMs = segment.endedAt.getTime() - meetingStartedAt;
+                const speaker = segment.speakerName || segment.speakerId;
+                formattedLines.push(`[${formatElapsedTime(startMs)} - ${formatElapsedTime(endMs)}] ${speaker}: ${segment.text}`);
             }
-        });
-        meetingTrace("worker.failure_saved", {
-            jobId,
-            meetingId,
-            updatedRows: updated.count,
-            attempt: attempts,
-            willRetry: attempts < maxAttempts
-        });
-    } catch (dbError) {
-        meetingTrace("worker.failure_save_error", { jobId, meetingId, ...traceError(dbError) });
-    }
-};
+            const formattedTranscript = formattedLines.join("\n");
 
-export const processJob = async (job: ClaimedJob, downloadTimeoutMs: number) => {
-    const trace = { jobId: job.id, meetingId: job.meetingId, sessionId: job.sessionId, attempt: job.attempt };
-    meetingTrace("worker.download_started", trace);
+            meetingTrace("worker.summary_started", { ...trace, summaryAttempt: summaryAttempt + 1 });
+            try {
+                await generateAndStoreMeetingSummary(job.meetingId, formattedTranscript, segmentFingerprint);
+                break;
+            } catch (error) {
+                if (!(error instanceof SummarySnapshotChangedError) || summaryAttempt === 2) {
+                    throw error;
+                }
+                meetingTrace("worker.summary_snapshot_changed", { ...trace, retry: summaryAttempt + 1 });
+            }
+        }
+        meetingTrace("worker.summary_and_index_finished", trace);
 
-    const rawTranscript = await downloadTranscript(job.transcriptionUrl, downloadTimeoutMs);
-    meetingTrace("worker.download_finished", { ...trace, characters: rawTranscript.length });
-
-    const segments = await parseTranscript(job, rawTranscript);
-    meetingTrace("worker.transcript_parsed", { ...trace, segments: segments.length });
-
-    if (!segments.length) {
         await prisma.transcriptionJob.update({
             where: { id: job.id },
-            data: { status: "COMPLETED", lastError: null }
+            data: { status: "COMPLETED", lastError: null },
         });
-        meetingTrace("worker.no_speech", { ...trace, outcome: "COMPLETED", retry: false });
-        return;
-    }
+        meetingTrace("worker.completion_update", { ...trace, updatedRows: 1 });
+    };
 
-    await prisma.$transaction(async (transaction) => {
-        await transaction.$queryRaw`SELECT id FROM "Meeting" WHERE id = ${job.meetingId} FOR UPDATE`;
-        await transaction.transcriptSegment.deleteMany({ where: { transcriptionJobId: job.id } });
-        await transaction.transcriptSegment.createMany({
-            data: segments.map((segment) => ({
-                ...segment,
-                meetingId: job.meetingId,
-                transcriptionJobId: job.id
-            }))
+    const handledAttemptFailures = new Set<string>();
+
+    const recordHandledFailure = (jobId: string, attempt: number) => {
+        if (handledAttemptFailures.size > 100) handledAttemptFailures.clear();
+        handledAttemptFailures.add(`${jobId}:${attempt}`);
+    };
+
+    const handleBullJob = async (bullJob: Job<TranscriptionJobPayload>, maxAttempts: number, downloadTimeoutMs: number) => {
+        const { jobId, meetingId } = bullJob.data;
+        const attempt = bullJob.attemptsMade + 1;
+        const trace = { jobId, meetingId, attempt };
+
+        const dbJob = await prisma.transcriptionJob.findUnique({
+            where: { id: jobId },
+            select: { id: true, meetingId: true, sessionId: true, transcriptionUrl: true, status: true },
         });
-    });
 
-    meetingTrace("worker.segments_stored", { ...trace, segments: segments.length });
-    const meetingSegments = await prisma.transcriptSegment.findMany({
-        where: { meetingId: job.meetingId },
-        orderBy: [{ startedAt: "asc" }, { sequence: "asc" }]
-    });
-    const meetingStartedAt = meetingSegments[0]?.startedAt.getTime();
-    if (meetingStartedAt === undefined) throw new Error("Meeting transcript is empty after persistence");
+        if (!dbJob) {
+            meetingTrace("worker.job_missing", trace);
+            throw new UnrecoverableError(`TranscriptionJob ${jobId} was not found`);
+        }
 
-    const formattedTranscript = meetingSegments.map((segment) => {
-        const startMs = segment.startedAt.getTime() - meetingStartedAt;
-        const endMs = segment.endedAt.getTime() - meetingStartedAt;
-        const speaker = segment.speakerName || segment.speakerId;
-        return `[${formatElapsedTime(startMs)} - ${formatElapsedTime(endMs)}] ${speaker}: ${segment.text}`;
-    }).join("\n");
+        if (dbJob.status === "COMPLETED") {
+            meetingTrace("worker.already_completed", trace);
+            return;
+        }
 
-    meetingTrace("worker.summary_started", trace);
-    await generateAndStoreMeetingSummary(job.meetingId, formattedTranscript);
-    meetingTrace("worker.summary_and_index_finished", trace);
+        if (!dbJob.transcriptionUrl || !dbJob.sessionId) {
+            const missingError = new Error("TranscriptionJob is missing transcriptionUrl or sessionId");
+            await markJobFailed(dbJob.id, dbJob.meetingId, maxAttempts, maxAttempts, missingError);
+            recordHandledFailure(dbJob.id, attempt);
+            throw new UnrecoverableError(missingError.message);
+        }
 
-    await prisma.transcriptionJob.update({
-        where: { id: job.id },
-        data: { status: "COMPLETED", lastError: null }
-    });
-    meetingTrace("worker.completion_update", { ...trace, updatedRows: 1 });
-};
+        await prisma.transcriptionJob.update({
+            where: { id: dbJob.id },
+            data: { status: "PROCESSING", attempts: attempt, lastError: null },
+        });
 
-const handledAttemptFailures = new Set<string>();
-const pendingFailureSyncs = new Set<Promise<void>>();
+        meetingTrace("worker.job_claimed", { ...trace, sessionId: dbJob.sessionId });
 
-const recordHandledFailure = (jobId: string, attempt: number) => {
-    if (handledAttemptFailures.size > 100) handledAttemptFailures.clear();
-    handledAttemptFailures.add(`${jobId}:${attempt}`);
-};
-
-const handleBullJob = async (bullJob: Job<TranscriptionJobPayload>, maxAttempts: number, downloadTimeoutMs: number) => {
-    const { jobId, meetingId } = bullJob.data;
-    const attempt = bullJob.attemptsMade + 1;
-    const trace = { jobId, meetingId, attempt };
-
-    const dbJob = await prisma.transcriptionJob.findUnique({
-        where: { id: jobId },
-        select: { id: true, meetingId: true, sessionId: true, transcriptionUrl: true, status: true }
-    });
-
-    if (!dbJob) {
-        meetingTrace("worker.job_missing", trace);
-        throw new UnrecoverableError(`TranscriptionJob ${jobId} was not found`);
-    }
-
-    if (dbJob.status === "COMPLETED") {
-        meetingTrace("worker.already_completed", trace);
-        return;
-    }
-
-    if (!dbJob.transcriptionUrl || !dbJob.sessionId) {
-        const missingError = new Error("TranscriptionJob is missing transcriptionUrl or sessionId");
-        await markJobFailed(dbJob.id, dbJob.meetingId, maxAttempts, maxAttempts, missingError);
-        recordHandledFailure(dbJob.id, attempt);
-        throw new UnrecoverableError(missingError.message);
-    }
-
-    await prisma.transcriptionJob.update({
-        where: { id: dbJob.id },
-        data: { status: "PROCESSING", attempts: attempt, lastError: null }
-    });
-
-    meetingTrace("worker.job_claimed", { ...trace, sessionId: dbJob.sessionId });
-
-    try {
-        await processJob(
-            {
-                id: dbJob.id,
-                meetingId: dbJob.meetingId,
-                sessionId: dbJob.sessionId,
-                transcriptionUrl: dbJob.transcriptionUrl,
-                attempt
-            },
-            downloadTimeoutMs
-        );
-        meetingTrace("worker.job_completed", trace);
-    } catch (error) {
-        if (error instanceof UnrecoverableError) {
-            await markJobFailed(dbJob.id, dbJob.meetingId, maxAttempts, maxAttempts, error);
+        try {
+            await processJob(
+                {
+                    id: dbJob.id,
+                    meetingId: dbJob.meetingId,
+                    sessionId: dbJob.sessionId,
+                    transcriptionUrl: dbJob.transcriptionUrl,
+                    attempt,
+                },
+                downloadTimeoutMs
+            );
+            meetingTrace("worker.job_completed", trace);
+        } catch (error) {
+            if (error instanceof UnrecoverableError) {
+                await markJobFailed(dbJob.id, dbJob.meetingId, maxAttempts, maxAttempts, error);
+                recordHandledFailure(dbJob.id, attempt);
+                throw error;
+            }
+            meetingTrace("worker.job_failed", { ...trace, ...traceError(error) });
+            await markJobFailed(dbJob.id, dbJob.meetingId, attempt, maxAttempts, error);
             recordHandledFailure(dbJob.id, attempt);
             throw error;
         }
-        meetingTrace("worker.job_failed", { ...trace, ...traceError(error) });
-        await markJobFailed(dbJob.id, dbJob.meetingId, attempt, maxAttempts, error);
-        recordHandledFailure(dbJob.id, attempt);
-        throw error;
-    }
-};
+    };
 
-/**
- * One-time startup sweep for any PENDING jobs in Postgres that missed Redis enqueueing
- * (e.g., created prior to migration or interrupted before queue handoff). Zero recurring queries.
- */
-const reconcilePendingJobs = async () => {
-    const pendingJobs = await prisma.transcriptionJob.findMany({
-        where: {
-            status: "PENDING",
-            transcriptionUrl: { not: null },
-            sessionId: { not: null }
-        },
-        orderBy: { createdAt: "asc" },
-        select: { id: true, meetingId: true }
-    });
+    /**
+     * One-time startup sweep for any PENDING jobs in Postgres that missed Redis enqueueing
+     * (e.g., created prior to migration or interrupted before queue handoff). Zero recurring queries.
+     */
+    const reconcilePendingJobs = async () => {
+        const pendingJobs = await prisma.transcriptionJob.findMany({
+            where: {
+                status: "PENDING",
+                transcriptionUrl: { not: null },
+                sessionId: { not: null },
+            },
+            orderBy: { createdAt: "asc" },
+            select: { id: true, meetingId: true },
+        });
 
-    for (const job of pendingJobs) {
-        await enqueueTranscriptionJob({ jobId: job.id, meetingId: job.meetingId });
-    }
+        for (const job of pendingJobs) {
+            await enqueueTranscriptionJob({ jobId: job.id, meetingId: job.meetingId });
+        }
 
-    if (pendingJobs.length > 0) {
-        meetingTrace("worker.reconciled_pending", { count: pendingJobs.length });
-    }
-};
+        if (pendingJobs.length > 0) {
+            meetingTrace("worker.reconciled_pending", { count: pendingJobs.length });
+        }
+    };
+
+    return {
+        processJob,
+        handleBullJob,
+        reconcilePendingJobs,
+        markJobFailed,
+        handledAttemptFailures,
+    };
+}
+
+const defaultHandlers = createTranscriptionWorkerHandlers();
+export const processJob = defaultHandlers.processJob;
+
+const pendingFailureSyncs = new Set<Promise<void>>();
 
 const main = async () => {
     const config = getTranscriptionWorkerConfig();
@@ -270,7 +325,7 @@ const main = async () => {
 
     const worker = new Worker<TranscriptionJobPayload>(
         TRANSCRIPTION_QUEUE_NAME,
-        (bullJob) => handleBullJob(bullJob, config.maxAttempts, config.downloadTimeoutMs),
+        (bullJob) => defaultHandlers.handleBullJob(bullJob, config.maxAttempts, config.downloadTimeoutMs),
         {
             connection: createRedisConnectionOptions("worker"),
             // Serialized execution protects Groq's shared 8K TPM in-memory TokenPacer.
@@ -292,7 +347,7 @@ const main = async () => {
     worker.on("failed", (job, error) => {
         if (!job?.data?.jobId) return;
         const key = `${job.data.jobId}:${job.attemptsMade}`;
-        if (handledAttemptFailures.delete(key)) return;
+        if (defaultHandlers.handledAttemptFailures.delete(key)) return;
 
         // Sync jobs that failed outside handleBullJob (e.g., exceeded maxStalledCount after worker crashes).
         const attempts = error instanceof UnrecoverableError
@@ -304,13 +359,13 @@ const main = async () => {
             attempts,
             ...traceError(error),
         });
-        const sync = markJobFailed(job.data.jobId, job.data.meetingId, attempts, config.maxAttempts, error)
+        const sync = defaultHandlers.markJobFailed(job.data.jobId, job.data.meetingId, attempts, config.maxAttempts, error)
             .finally(() => { pendingFailureSyncs.delete(sync); });
         pendingFailureSyncs.add(sync);
     });
 
     await worker.waitUntilReady();
-    await reconcilePendingJobs();
+    await defaultHandlers.reconcilePendingJobs();
 
     meetingTrace("worker.started", {
         mode: "bullmq",
@@ -332,7 +387,7 @@ const main = async () => {
             await Promise.allSettled([...pendingFailureSyncs]);
             await closeTranscriptionQueue();
         } finally {
-            await prisma.$disconnect();
+            await defaultPrisma.$disconnect();
         }
     };
 
@@ -344,7 +399,7 @@ if (require.main === module) {
     main().catch(async (error) => {
         meetingTrace("worker.fatal", traceError(error));
         await closeTranscriptionQueue().catch(() => undefined);
-        await prisma.$disconnect().catch(() => undefined);
+        await defaultPrisma.$disconnect().catch(() => undefined);
         process.exitCode = 1;
     });
 }

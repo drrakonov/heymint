@@ -14,6 +14,7 @@ export const traceError = (error: unknown): TraceFields => {
         "Stream transcript contains invalid JSON",
         "Stream speech segment has invalid timestamps",
         "Meeting session is not active",
+        "Recording is still starting; retry shortly",
         "Recording is still stopping; retry shortly",
         "Meeting transcript is empty after persistence",
         "Failed to store transcript embeddings",

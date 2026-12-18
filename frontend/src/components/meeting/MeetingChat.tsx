@@ -22,6 +22,7 @@ export type InsightStatus =
 
 interface MeetingChatProps {
   insightStatus: InsightStatus;
+  isPartial?: boolean;
   messages: ChatMessage[];
   isChatLoading: boolean;
   chatInput: string;
@@ -38,6 +39,7 @@ const SUGGESTED_QUESTIONS = [
 
 export default function MeetingChat({
   insightStatus,
+  isPartial = false,
   messages,
   isChatLoading,
   chatInput,
@@ -223,7 +225,11 @@ export default function MeetingChat({
               </button>
             </div>
             <p className="mt-2 flex items-center justify-between gap-2 px-1 text-[11px] text-text-secondary">
-              <span>Answers use this meeting’s sources. Check important details.</span>
+              <span>
+                {isPartial
+                  ? "Answers use processed recordings from this meeting so far. Unrecorded or in-progress parts aren’t included."
+                  : "Answers use this meeting’s sources. Check important details."}
+              </span>
               {chatInput.length > 1800 && (
                 <span className="shrink-0 tabular-nums">{chatInput.length}/2000</span>
               )}

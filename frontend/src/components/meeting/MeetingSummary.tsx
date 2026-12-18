@@ -2,6 +2,7 @@ import { AlertCircle, CheckCircle2, Clock3, Lightbulb, Target } from "lucide-rea
 import type { ReactNode } from "react";
 import { Button } from "../ui/button";
 import type { InsightStatus } from "./MeetingChat";
+import type { InsightsMeta } from "./MeetingInsights";
 
 export interface SummaryJSON {
   overview: string;
@@ -12,6 +13,7 @@ export interface SummaryJSON {
 
 interface MeetingSummaryProps {
   insightStatus: InsightStatus;
+  insightsMeta?: InsightsMeta | null;
   rawSummary: string;
   summary: SummaryJSON | null;
   onRetryFetch: () => void;
@@ -87,6 +89,7 @@ function SummarySection({
 
 export default function MeetingSummary({
   insightStatus,
+  insightsMeta,
   rawSummary,
   summary,
   onRetryFetch,
@@ -116,9 +119,15 @@ export default function MeetingSummary({
         >
           <Clock3 size={18} className="mt-0.5 shrink-0 text-primary animate-pulse" aria-hidden="true" />
           <div>
-            <p className="text-sm font-semibold text-text-primary">Generating meeting insights…</p>
+            <p className="text-sm font-semibold text-text-primary">
+              {insightsMeta?.isRecording && !insightsMeta.isProcessingMore
+                ? "Waiting for a completed recording segment…"
+                : "Generating meeting insights…"}
+            </p>
             <p className="mt-1.5 max-w-[65ch] text-sm leading-relaxed text-text-secondary">
-              The recording is being processed and transcribed by speaker. This page updates automatically.
+              {insightsMeta?.isRecording && !insightsMeta.isProcessingMore
+                ? "Insights become available automatically after the host stops recording or the meeting ends. This page updates automatically."
+                : "The recording is being processed and transcribed by speaker. This page updates automatically."}
             </p>
           </div>
         </div>

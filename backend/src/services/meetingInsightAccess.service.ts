@@ -42,7 +42,8 @@ export const getMeetingInsightAccess = async (
             title: meeting.title,
             startingTime: meeting.startingTime,
             isProtected: meeting.isProtected,
-            createdById: meeting.createdById
+            createdById: meeting.createdById,
+            isComplete: meeting.isComplete,
         }
     };
 };

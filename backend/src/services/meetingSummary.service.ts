@@ -1,13 +1,18 @@
+import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { Groq } from "groq-sdk";
-import { chunkTheTranscription } from "../utils/chunker";
-
+import { chunkTheTranscription as defaultChunkTheTranscription } from "../utils/chunker";
 import { meetingTrace } from "../utils/meetingTrace";
 import { estimateTokens } from "../utils/transcriptChunks";
 
+const defaultPrisma = new PrismaClient();
+const defaultGroq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
-const prisma = new PrismaClient();
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+export class SummarySnapshotChangedError extends Error {}
+
+export function computeSegmentIdsFingerprint(segmentIds: string[]) {
+    return createHash("sha256").update(JSON.stringify(segmentIds)).digest("hex");
+}
 
 const FREE_TIER_8K_TPM = {
   singleCallMaxTokens: 4800,  // avoids MapReduce (and 60s waits) for ~25–30 min meetings
@@ -99,72 +104,107 @@ const withRetry = async <T>(fn: () => Promise<T>, tries = 5): Promise<T> => {
   }
 };
 
-export const generateAndStoreMeetingSummary = async (
-    meetingIdentifier: string,
-    transcription: string
-) => {
-    const meeting = await prisma.meeting.findFirst({
-        where: {
-            OR: [
-                { id: meetingIdentifier },
-                { meetingCode: meetingIdentifier }
-            ]
-        },
-        include: { summary: true }
-    });
+export interface MeetingSummaryDeps {
+    prisma?: PrismaClient;
+    groq?: Pick<Groq, "chat">;
+    chunkTheTranscription?: typeof defaultChunkTheTranscription;
+}
 
-    if (!meeting) {
-        throw new Error(`Meeting ${meetingIdentifier} was not found`);
-    }
+export function createMeetingSummaryService(deps: MeetingSummaryDeps = {}) {
+    const prisma = deps.prisma ?? defaultPrisma;
+    const groq = deps.groq ?? defaultGroq;
+    const chunkTheTranscription = deps.chunkTheTranscription ?? defaultChunkTheTranscription;
 
-    if (meeting.summary?.transcription === transcription) {
-        meetingTrace("summary.reused", { meetingId: meeting.id });
-        await chunkTheTranscription(meeting.id);
-        return meeting.summary.content;
-    }
+    const generateAndStoreMeetingSummary = async (
+        meetingIdentifier: string,
+        transcription: string,
+        expectedSegmentFingerprint?: string
+    ) => {
+        const meeting = await prisma.meeting.findFirst({
+            where: {
+                OR: [
+                    { id: meetingIdentifier },
+                    { meetingCode: meetingIdentifier },
+                ],
+            },
+            include: { summary: true },
+        });
 
-    meetingTrace("summary.generation_started", { meetingId: meeting.id });
-
-    // Check if the transcription is too long for the model to handle
-    const tokenCount = estimateTokens(transcription);
-    let content;
-
-    if(tokenCount > FREE_TIER_8K_TPM.singleCallMaxTokens) {
-        // Follow the mapReduce Pipeline
-        content = await generateMeetingSummaryByUsingMapReduce(transcription);
-    } else {
-        // Get the final summary
-        content = await generateMeetingSummary(`Meeting transcript:\n\n${transcription}`, SUMMARY_SYSTEM_PROMPT);
-    }
-
-    
-    meetingTrace("summary.generation_finished", { meetingId: meeting.id });
-
-    // Store the content on DB
-    await storeGeneratedSummary(content, transcription, meeting);
-
-    await chunkTheTranscription(meeting.id);
-
-    return content;
-};
-
-
-const storeGeneratedSummary = async (content: string, transcription: string, meeting: any) => {
-    await prisma.summary.upsert({
-        where: { meetingId: meeting.id },
-        update: { content, transcription },
-        create: {
-            content,
-            meetingId: meeting.id,
-            transcription
+        if (!meeting) {
+            throw new Error(`Meeting ${meetingIdentifier} was not found`);
         }
+
+        if (meeting.summary?.transcription === transcription) {
+            meetingTrace("summary.reused", { meetingId: meeting.id });
+            await chunkTheTranscription(meeting.id, prisma);
+            return meeting.summary.content;
+        }
+
+        meetingTrace("summary.generation_started", { meetingId: meeting.id });
+
+        // Check if the transcription is too long for the model to handle
+        const tokenCount = estimateTokens(transcription);
+        let content;
+
+        if (tokenCount > FREE_TIER_8K_TPM.singleCallMaxTokens) {
+            // Follow the mapReduce Pipeline
+            content = await generateMeetingSummaryByUsingMapReduce(transcription, groq);
+        } else {
+            // Get the final summary
+            content = await generateMeetingSummary(`Meeting transcript:\n\n${transcription}`, SUMMARY_SYSTEM_PROMPT, groq);
+        }
+
+        meetingTrace("summary.generation_finished", { meetingId: meeting.id });
+
+        // Store the content on DB atomically; abort if newer transcript segments arrived mid-generation.
+        await storeGeneratedSummary(content, transcription, meeting, prisma, expectedSegmentFingerprint);
+
+        await chunkTheTranscription(meeting.id, prisma);
+
+        return content;
+    };
+
+    return { generateAndStoreMeetingSummary };
+}
+
+export const { generateAndStoreMeetingSummary } = createMeetingSummaryService();
+
+const storeGeneratedSummary = async (
+    content: string,
+    transcription: string,
+    meeting: any,
+    prisma: PrismaClient,
+    expectedSegmentFingerprint?: string
+) => {
+    await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Meeting" WHERE id = ${meeting.id} FOR UPDATE`;
+        if (expectedSegmentFingerprint) {
+            const currentSegments = await tx.transcriptSegment.findMany({
+                where: { meetingId: meeting.id },
+                orderBy: [{ startedAt: "asc" }, { transcriptionJobId: "asc" }, { sequence: "asc" }, { id: "asc" }],
+                select: { id: true },
+            });
+            const currentFingerprint = computeSegmentIdsFingerprint(currentSegments.map((s) => s.id));
+            if (currentFingerprint !== expectedSegmentFingerprint) {
+                throw new SummarySnapshotChangedError("Transcript segments changed during summary generation");
+            }
+        }
+        await tx.summary.upsert({
+            where: { meetingId: meeting.id },
+            update: { content, transcription },
+            create: {
+                content,
+                meetingId: meeting.id,
+                transcription,
+            },
+        });
     });
 
     meetingTrace("summary.stored", { meetingId: meeting.id });
-}
+};
 
 
-const generateMeetingSummary = async (userMessage: string, SYSTEM_PROMPT: string) => {
+const generateMeetingSummary = async (userMessage: string, SYSTEM_PROMPT: string, groq: Pick<Groq, "chat">) => {
     const cost =
         estimateTokens(SYSTEM_PROMPT) +
         estimateTokens(userMessage) +
@@ -259,7 +299,7 @@ const splitIntoWindows = (text: string, maxWindowTokens: number) => {
     return windows;
 }
 
-const mergePartialSummaries = async (partialSummary: string[]) => {
+const mergePartialSummaries = async (partialSummary: string[], groq: Pick<Groq, "chat">) => {
     if(partialSummary.length == 1) {
         return partialSummary[0];
     }
@@ -269,7 +309,7 @@ const mergePartialSummaries = async (partialSummary: string[]) => {
 
     // Base Case: All partialSummaries fit inside a single merge Request ( <= 3,500 tokens)
     if(estimateTokens(joined) <= FREE_TIER_8K_TPM.reduceInputMaxTokens) {
-        return await generateMeetingSummary(`Partial summaries:\n\n${joined}`, REDUCE_SYSTEM_PROMPT);
+        return await generateMeetingSummary(`Partial summaries:\n\n${joined}`, REDUCE_SYSTEM_PROMPT, groq);
     }
 
     // Recusive Case: Too many partial summaries, merge in smaller groups
@@ -284,22 +324,22 @@ const mergePartialSummaries = async (partialSummary: string[]) => {
             FREE_TIER_8K_TPM.maxOutputTokens;
   
         if (cost <= FREE_TIER_8K_TPM.tpmBudget) {
-            return await generateMeetingSummary(`Partial summaries:\n\n${joined}`, REDUCE_SYSTEM_PROMPT);
+            return await generateMeetingSummary(`Partial summaries:\n\n${joined}`, REDUCE_SYSTEM_PROMPT, groq);
         }
         throw new Error("Summaries too large to merge further");
     }
 
     for(const group of groups) {
-        const groupSummary = await generateMeetingSummary(`Partial summaries:\n\n${group}`, REDUCE_SYSTEM_PROMPT);
+        const groupSummary = await generateMeetingSummary(`Partial summaries:\n\n${group}`, REDUCE_SYSTEM_PROMPT, groq);
 
         mergedGroups.push(groupSummary)
     }
 
-    return mergePartialSummaries(mergedGroups);
+    return mergePartialSummaries(mergedGroups, groq);
 }
 
 
-const generateMeetingSummaryByUsingMapReduce = async (transcription: string) => {
+const generateMeetingSummaryByUsingMapReduce = async (transcription: string, groq: Pick<Groq, "chat">) => {
     // Get chunked transcription into multiple windows.
     const windows = splitIntoWindows(transcription, FREE_TIER_8K_TPM.maxWindowTokens);
 
@@ -308,9 +348,9 @@ const generateMeetingSummaryByUsingMapReduce = async (transcription: string) => 
     for(let i = 0; i < windows.length; i++) {
         const userPrompt = `Meeting transcript (part ${i + 1} of ${windows.length}):\n\n${windows[i]}`;
 
-        const partial = await generateMeetingSummary(userPrompt, SUMMARY_SYSTEM_PROMPT);
+        const partial = await generateMeetingSummary(userPrompt, SUMMARY_SYSTEM_PROMPT, groq);
         partialSummary.push(partial);
     }
 
-    return await mergePartialSummaries(partialSummary);
+    return await mergePartialSummaries(partialSummary, groq);
 }
