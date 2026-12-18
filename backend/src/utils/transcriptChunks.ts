@@ -115,21 +115,26 @@ export function buildTranscriptChunks(rows: TranscriptRow[]): TranscriptChunkDat
     while (start < segments.length) {
         let end = start;
         let content = "";
-    
-    
-        while (end < segments.length) {
+        const currentJobId = segments[start].transcriptionJobId;
+
+        while (end < segments.length && segments[end].transcriptionJobId === currentJobId) {
             const next = embeddingText(segments.slice(start, end + 1));
             if (Buffer.byteLength(next, "utf8") > MAX_EMBEDDING_BYTES) break;
             content = next;
             end++;
             if (estimateTokens(content) >= TARGET_CHUNK_TOKENS) break;
         }
-    
-    
+
         if (end === start) throw new Error("Transcript segment exceeds embedding input budget");
         chunks.push({ content, segments: segments.slice(start, end) });
         if (end === segments.length) break;
-    
+
+        // Do not bridge chunks or overlap across separate recording segments / unrecorded intervals.
+        if (segments[end].transcriptionJobId !== currentJobId) {
+            start = end;
+            continue;
+        }
+
         let nextStart = end;
     
     

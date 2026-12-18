@@ -1,6 +1,6 @@
 import express from 'express';
 import expressAsyncHandler from 'express-async-handler';
-import { endMeeting, addMeetingParticipant, createGetStreamToken, deleteMeeting, getAllMeetings, handleMeetingSetup, isProtectedMeetingValidation, startMeetingRecording, stopMeetingRecording, validateJoinAccess, validateProtectedPassword } from '../controllers/meeting.controller';
+import { endMeeting, addMeetingParticipant, createGetStreamToken, deleteMeeting, getAllMeetings, getMeetingRecordingStatus, handleMeetingSetup, isProtectedMeetingValidation, startMeetingRecording, stopMeetingRecording, validateJoinAccess, validateProtectedPassword } from '../controllers/meeting.controller';
 import { authenticate, validateMeetingInput } from '../middlewares/auth.middleware';
 import { getMeetingSummary } from '../controllers/summarizer.controller';
 import { handleSummaryChat } from "../controllers/chat.controller"
@@ -24,6 +24,7 @@ router.get("/summary/:id", authenticate, expressAsyncHandler(getMeetingSummary))
 router.post("/chat/:id", authenticate, chatRateLimit, expressAsyncHandler(handleSummaryChat));
 
 //Meeting Recording Routes
+router.get("/:meetingCode/recording/status", authenticate, expressAsyncHandler(getMeetingRecordingStatus));
 router.post("/:meetingCode/recording/start", authenticate, expressAsyncHandler(startMeetingRecording));
 router.post("/:meetingCode/recording/stop", authenticate, expressAsyncHandler(stopMeetingRecording));
 

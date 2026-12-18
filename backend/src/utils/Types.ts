@@ -33,6 +33,8 @@ export type Meeting = {
   isExpired: boolean
   isDraft: boolean
   canAccessInsights: boolean
+  hasInsights?: boolean
+  hasProcessingInsights?: boolean
 }
 
 export type DashboardStats = {

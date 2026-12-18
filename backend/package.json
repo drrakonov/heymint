@@ -8,7 +8,8 @@
     "build": "npm run prisma:generate && tsc -b",
     "start": "node ./dist/index.js",
     "worker": "node ./dist/workers/transcription.worker.js",
-    "dev": "npm run build && npm start"
+    "dev": "npm run build && npm start",
+    "test": "npm run build && node --test tests/*.test.mts"
   },
   "keywords": [],
   "author": "",

@@ -15,13 +15,28 @@ function MeetingContent({ id }: { id: string }) {
     const [resume, setResume] = useState(() => readMeetingResume(userId, id));
     const joined = useCallback(() => setIsSetUpComplete(true), []);
     const [isSetUpComplete, setIsSetUpComplete] = useState(false);
-    const { call, isCallLoading, error, passwordRequired, retry } = useGetCallById(id);
+    const { call, isCallLoading, error, passwordRequired, isHost, recordingStoppedByHost, retry } = useGetCallById(id);
     const navigate = useNavigate();
     if (isCallLoading) return <Loader />;
     if (error || !call) return <ConnectionError message={error || "This room is not available yet."} onRetry={retry} onExit={() => navigate("/dashboard/meetings")} />;
     return <main className="h-screen w-full">
         <StreamCall call={call}><StreamTheme>
-            {!isSetUpComplete && resume && !passwordRequired ? <ResumeMeeting saved={resume} onJoined={joined} onCancel={() => { clearMeetingResume(userId, id); setResume(null); }} /> : !isSetUpComplete ? <MeetingSetup isMeetingProtected={passwordRequired} setIsSetUpComplete={setIsSetUpComplete} /> : <MeetingRoom />}
+            {!isSetUpComplete && resume && !passwordRequired ? (
+                <ResumeMeeting
+                    saved={resume}
+                    skipAutoRecording={recordingStoppedByHost}
+                    onJoined={joined}
+                    onCancel={() => { clearMeetingResume(userId, id); setResume(null); }}
+                />
+            ) : !isSetUpComplete ? (
+                <MeetingSetup
+                    isMeetingProtected={passwordRequired}
+                    skipAutoRecording={recordingStoppedByHost}
+                    setIsSetUpComplete={setIsSetUpComplete}
+                />
+            ) : (
+                <MeetingRoom initialIsHost={isHost} />
+            )}
         </StreamTheme></StreamCall>
     </main>;
 }

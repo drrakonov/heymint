@@ -183,6 +183,8 @@ export type MeetingSummaryRow = {
   isComplete: boolean;
   meetingCode: string;
   participants: { id: string }[];
+  summary?: { id: number } | null;
+  transcriptionJobs?: { id: string }[];
 };
 
 export function toVisibleMeetingDTO(
@@ -197,6 +199,8 @@ export function toVisibleMeetingDTO(
     !isExpired && (!row.isProtected || isOwner || row.participants.length > 0);
   const canShareOrAccessCode =
     isOwner || (!isExpired && (!row.isComplete || canAccessInsights));
+  const hasInsights = Boolean(row.summary);
+  const hasProcessingInsights = !hasInsights && Boolean(row.transcriptionJobs?.length);
 
   return {
     title: row.title,
@@ -212,5 +216,7 @@ export function toVisibleMeetingDTO(
     isExpired,
     isDraft,
     canAccessInsights,
+    hasInsights,
+    hasProcessingInsights,
   };
 }

@@ -1,7 +1,8 @@
-import { AlertCircle, ArrowLeft, FileText, LockKeyhole, MessageSquareText } from "lucide-react";
+import { AlertCircle, ArrowLeft, Clock3, FileText, LockKeyhole, MessageSquareText } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
+import toast from "react-hot-toast";
 import api from "@/lib/axios";
 import Loader from "../subComponents/Loader";
 import { Button } from "../ui/button";
@@ -12,6 +13,16 @@ interface MeetingDetails {
   title?: string;
   startingTime?: string;
   isProtected?: boolean;
+  isComplete?: boolean;
+}
+
+export interface InsightsMeta {
+  isComplete: boolean;
+  isPartial: boolean;
+  isRecording: boolean;
+  isProcessingMore: boolean;
+  hasFailedSegments: boolean;
+  completedSegments: number;
 }
 
 const INITIAL_CHAT_MESSAGE: ChatMessage = {
@@ -60,6 +71,7 @@ export default function MeetingInsights() {
   const [rawSummary, setRawSummary] = useState("");
   const [summary, setSummary] = useState<SummaryJSON | null>(null);
   const [meetingDetails, setMeetingDetails] = useState<MeetingDetails | null>(null);
+  const [insightsMeta, setInsightsMeta] = useState<InsightsMeta | null>(null);
   const [insightStatus, setInsightStatus] = useState<InsightStatus>("processing");
   const [retryCount, setRetryCount] = useState(0);
 
@@ -70,6 +82,7 @@ export default function MeetingInsights() {
   const chatRequest = useRef<AbortController | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const lastSummaryRef = useRef<string>("");
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -95,6 +108,7 @@ export default function MeetingInsights() {
     setChatInput("");
     setIsChatLoading(false);
     setActiveView("chat");
+    lastSummaryRef.current = "";
     return () => {
       chatRequest.current?.abort();
       chatRequest.current = null;
@@ -108,21 +122,36 @@ export default function MeetingInsights() {
     setInsightStatus("processing");
     setRawSummary("");
     setSummary(null);
+    setInsightsMeta(null);
 
     const fetchSummary = async (isFirstRequest = false) => {
       try {
         const res = await api.get(`/api/meeting/summary/${id}`);
         if (cancelled) return;
 
+        const meta = (res.data.insightsMeta ?? null) as InsightsMeta | null;
+        setInsightsMeta(meta);
+        setMeetingDetails(res.data.meeting);
+
         if (res.data.success) {
-          setRawSummary(res.data.summary);
-          setSummary(parseSummary(res.data.summary));
-          setMeetingDetails(res.data.meeting);
+          const nextSummary = String(res.data.summary || "");
+          if (lastSummaryRef.current && lastSummaryRef.current !== nextSummary) {
+            toast.success("Insights updated with a newly processed recording.", {
+              id: "insights-updated",
+            });
+          }
+          lastSummaryRef.current = nextSummary;
+          setRawSummary(nextSummary);
+          setSummary(parseSummary(nextSummary));
           setInsightStatus("ready");
+
+          // Keep refreshing quietly while the meeting is ongoing or newer segments are still recording/processing.
+          if (meta && (meta.isPartial || meta.isProcessingMore || meta.isRecording)) {
+            retryTimer = setTimeout(() => void fetchSummary(false), 5000);
+          }
           return;
         }
 
-        setMeetingDetails(res.data.meeting);
         if (res.data.status === "no_speech") {
           setInsightStatus("no_speech");
           return;
@@ -132,10 +161,17 @@ export default function MeetingInsights() {
           return;
         }
         setInsightStatus("processing");
-        retryTimer = setTimeout(() => fetchSummary(), 5000);
+        retryTimer = setTimeout(() => void fetchSummary(false), 5000);
       } catch (err: unknown) {
         if (cancelled) return;
         console.error("Failed to fetch summary:", err);
+
+        // If we already have partial insights loaded, keep them visible and retry quietly on transient errors.
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        if (lastSummaryRef.current && status !== 403 && status !== 404 && status !== 410) {
+          retryTimer = setTimeout(() => void fetchSummary(false), 8000);
+          return;
+        }
 
         if (axios.isAxiosError(err) && err.response?.status === 403) {
           setInsightStatus("forbidden");
@@ -154,7 +190,7 @@ export default function MeetingInsights() {
       }
     };
 
-    fetchSummary(true);
+    void fetchSummary(true);
     return () => {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
@@ -280,6 +316,18 @@ export default function MeetingInsights() {
   }
 
   const formattedDate = formatMeetingDate(meetingDetails?.startingTime);
+  const partialNotice =
+    insightStatus === "ready" && insightsMeta
+      ? insightsMeta.isProcessingMore
+        ? "Processing a newly stopped recording segment — showing completed insights so far."
+        : insightsMeta.isRecording
+          ? "Recording is active — summary and AI answers currently cover previously processed segments."
+          : !insightsMeta.isComplete
+            ? "Meeting in progress — summary and AI answers reflect recorded and processed portions so far."
+            : insightsMeta.hasFailedSegments
+              ? "A later recording segment could not be processed. Previously completed portions remain available."
+              : null
+      : null;
 
   return (
     <div
@@ -363,6 +411,19 @@ export default function MeetingInsights() {
         </div>
       </header>
 
+      {partialNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="shrink-0 border-b border-primary/15 bg-primary/[.06] px-4 py-2 text-xs text-text-secondary sm:px-6"
+        >
+          <div className="mx-auto flex max-w-5xl items-center gap-2">
+            <Clock3 size={13} className="shrink-0 text-primary" aria-hidden="true" />
+            <span>{partialNotice}</span>
+          </div>
+        </div>
+      )}
+
       <main
         id={`${tabId}-panel`}
         role="tabpanel"
@@ -372,6 +433,7 @@ export default function MeetingInsights() {
         {activeView === "chat" ? (
           <MeetingChat
             insightStatus={insightStatus}
+            isPartial={Boolean(insightsMeta?.isPartial)}
             messages={messages}
             isChatLoading={isChatLoading}
             chatInput={chatInput}
@@ -382,6 +444,7 @@ export default function MeetingInsights() {
         ) : (
           <MeetingSummary
             insightStatus={insightStatus}
+            insightsMeta={insightsMeta}
             rawSummary={rawSummary}
             summary={summary}
             onRetryFetch={() => setRetryCount((count) => count + 1)}

@@ -42,6 +42,8 @@ type Meeting = {
   isExpired?: boolean;
   isDraft?: boolean;
   canAccessInsights: boolean;
+  hasInsights?: boolean;
+  hasProcessingInsights?: boolean;
 };
 
 type PaginationMeta = {
@@ -78,6 +80,8 @@ export function MeetingCard({
   isExpired = false,
   isDraft = false,
   canAccessInsights,
+  hasInsights = false,
+  hasProcessingInsights = false,
   onDeleted,
 }: MeetingCardProps) {
   const navigate = useNavigate();
@@ -221,13 +225,32 @@ export function MeetingCard({
                 <LockKeyhole size={14} /> Participants only
               </span>
             ) : (
-              <Button
-                onClick={handleJoinMeeting}
-                disabled={!meetingCode}
-                className="surface-control rounded-full px-4 py-2 text-sm font-semibold text-text-primary"
-              >
-                {isOwner ? (isDraft ? "Open draft" : "Start Session") : "Join Now"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {hasInsights && canAccessInsights && meetingCode ? (
+                  <Button
+                    type="button"
+                    onClick={() => navigate(`/meeting/${meetingCode}/insights`)}
+                    className="hollow-pill rounded-full px-3.5 py-2 text-xs font-semibold"
+                  >
+                    <Sparkles size={13} className="mr-1.5 text-primary" /> Insights
+                  </Button>
+                ) : hasProcessingInsights && canAccessInsights && meetingCode ? (
+                  <Button
+                    type="button"
+                    onClick={() => navigate(`/meeting/${meetingCode}/insights`)}
+                    className="hollow-pill rounded-full px-3.5 py-2 text-xs font-semibold"
+                  >
+                    <Clock size={13} className="mr-1.5 text-primary animate-pulse" /> Processing
+                  </Button>
+                ) : null}
+                <Button
+                  onClick={handleJoinMeeting}
+                  disabled={!meetingCode}
+                  className="surface-control rounded-full px-4 py-2 text-sm font-semibold text-text-primary"
+                >
+                  {isOwner ? (isDraft ? "Open draft" : "Start Session") : "Join Now"}
+                </Button>
+              </div>
             )}
           </div>
         </div>

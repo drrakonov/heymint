@@ -21,26 +21,36 @@ model User {
   refreshTokens         RefreshToken[]
 }
 
+enum RecordingStatus {
+  IDLE
+  ACTIVE
+  STOPPED
+}
+
 model Meeting {
-  id                 String               @id @default(uuid())
-  title              String
-  desc               String
-  createdById        String
-  createdAt          DateTime             @default(now())
-  isDeleted          Boolean              @default(false)
-  isComplete         Boolean              @default(false)
-  startedAt          DateTime?
-  startingTime       DateTime
-  isProtected        Boolean
-  password           String?
-  meetingCode        String               @unique
-  isScheduled        Boolean              @default(false)
-  createdBy          User                 @relation("createdMeetings", fields: [createdById], references: [id])
-  participants       MeetingParticipant[]
-  summary            Summary?
-  transcriptChunks   TranscriptChunk[]
-  transcriptSegments TranscriptSegment[]
-  transcriptionJobs  TranscriptionJob[]
+  id                     String               @id @default(uuid())
+  title                  String
+  desc                   String
+  createdById            String
+  createdAt              DateTime             @default(now())
+  isDeleted              Boolean              @default(false)
+  isComplete             Boolean              @default(false)
+  startedAt              DateTime?
+  startingTime           DateTime
+  isProtected            Boolean
+  password               String?
+  meetingCode            String               @unique
+  isScheduled            Boolean              @default(false)
+  recordingStatus        RecordingStatus      @default(IDLE)
+  recordingStoppedByHost Boolean              @default(false)
+  recordingStartedAt     DateTime?
+  recordingStoppedAt     DateTime?
+  createdBy              User                 @relation("createdMeetings", fields: [createdById], references: [id])
+  participants           MeetingParticipant[]
+  summary                Summary?
+  transcriptChunks       TranscriptChunk[]
+  transcriptSegments     TranscriptSegment[]
+  transcriptionJobs      TranscriptionJob[]
 }
 
 model MeetingParticipant {
