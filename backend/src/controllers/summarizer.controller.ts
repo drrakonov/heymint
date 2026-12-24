@@ -1,11 +1,80 @@
 import { PrismaClient } from "@prisma/client";
+import { enqueueTranscriptionJob as defaultEnqueueTranscriptionJob } from "../queues/transcription.queue";
 import { getMeetingInsightAccess } from "../services/meetingInsightAccess.service";
+import {
+    createMeetingTranscriptReconcileService,
+    ReconcileOutcome,
+} from "../services/meetingTranscriptReconcile.service";
+import { streamClient as defaultStreamClient } from "../utils/streamClient";
 import { meetingTrace, traceError } from "../utils/meetingTrace";
 
 const defaultPrisma = new PrismaClient();
 
-export function createSummarizerController(deps: { prisma?: PrismaClient } = {}) {
+export interface SummarizerControllerDeps {
+    prisma?: PrismaClient;
+    streamClient?: typeof defaultStreamClient;
+    enqueueTranscriptionJob?: typeof defaultEnqueueTranscriptionJob;
+    finalizationGraceMs?: number;
+    now?: () => number;
+}
+
+export function createSummarizerController(deps: SummarizerControllerDeps = {}) {
     const prisma = deps.prisma ?? defaultPrisma;
+    const reconcileService = createMeetingTranscriptReconcileService({
+        prisma,
+        streamClient: deps.streamClient,
+        enqueueTranscriptionJob: deps.enqueueTranscriptionJob,
+        finalizationGraceMs: deps.finalizationGraceMs,
+    });
+
+    const loadInsightState = async (
+        meetingId: string,
+        isComplete: boolean,
+        maximumAttempts: number
+    ) => {
+        const insightData = await prisma.meeting.findUnique({
+            where: { id: meetingId },
+            select: {
+                recordingStatus: true,
+                recordingStartedAt: true,
+                recordingStoppedAt: true,
+                summary: { select: { content: true } },
+                transcriptionJobs: {
+                    orderBy: { createdAt: "desc" },
+                    select: { status: true, attempts: true },
+                },
+            },
+        });
+
+        const jobs = insightData?.transcriptionJobs || [];
+        const activeProcessing = jobs.find(
+            (job) =>
+                ["PENDING", "PROCESSING"].includes(job.status)
+                || (job.status === "FAILED" && job.attempts < maximumAttempts)
+        );
+        const waitingJob = jobs.find((job) => job.status === "WAITING");
+        const failed = jobs.some((job) => job.status === "FAILED" && job.attempts >= maximumAttempts);
+        const isRecording = insightData?.recordingStatus === "ACTIVE" || Boolean(waitingJob);
+        const isProcessingMore = Boolean(activeProcessing);
+
+        const insightsMeta = {
+            isComplete,
+            isPartial: !isComplete || isProcessingMore || isRecording,
+            isRecording,
+            isProcessingMore,
+            hasFailedSegments: failed,
+            completedSegments: jobs.filter((job) => job.status === "COMPLETED").length,
+        };
+
+        return {
+            insightData,
+            jobs,
+            activeProcessing,
+            waitingJob,
+            failed,
+            insightsMeta,
+        };
+    };
 
     const getMeetingSummary = async (req: any, res: any) => {
         try {
@@ -32,41 +101,30 @@ export function createSummarizerController(deps: { prisma?: PrismaClient } = {})
                 return res.status(410).json({ success: false, status: "expired", message: "This meeting expired without starting. There are no meeting insights." });
             }
 
-            const insightData = await prisma.meeting.findUnique({
-                where: { id: access.meeting.id },
-                select: {
-                    recordingStatus: true,
-                    summary: { select: { content: true } },
-                    transcriptionJobs: {
-                        orderBy: { createdAt: "desc" },
-                        select: { status: true, attempts: true },
-                    },
-                },
-            });
-
-            const meetingDetails = access.meeting;
-
-            const jobs = insightData?.transcriptionJobs || [];
             const maximumAttempts = Number(process.env.TRANSCRIPTION_WORKER_MAX_ATTEMPTS || 5);
+            let state = await loadInsightState(access.meeting.id, access.meeting.isComplete, maximumAttempts);
 
-            const activeProcessing = jobs.find(
-                (job) =>
-                    ["PENDING", "PROCESSING"].includes(job.status)
-                    || (job.status === "FAILED" && job.attempts < maximumAttempts)
-            );
-            const waitingJob = jobs.find((job) => job.status === "WAITING");
-            const failed = jobs.some((job) => job.status === "FAILED" && job.attempts >= maximumAttempts);
-            const isRecording = insightData?.recordingStatus === "ACTIVE" || Boolean(waitingJob);
-            const isProcessingMore = Boolean(activeProcessing);
+            let reconcileOutcome: ReconcileOutcome | null = null;
+            if (
+                access.meeting.isComplete
+                && !state.activeProcessing
+                && (Boolean(state.waitingJob) || (!state.insightData?.summary && !state.jobs.length))
+            ) {
+                reconcileOutcome = await reconcileService.reconcileCompletedMeetingTranscriptions({
+                    meetingId: access.meeting.id,
+                    meetingCode: String(id),
+                    recordingStartedAt: state.insightData?.recordingStartedAt ?? null,
+                    recordingStoppedAt: state.insightData?.recordingStoppedAt ?? null,
+                    nowMs: deps.now?.(),
+                });
 
-            const insightsMeta = {
-                isComplete: access.meeting.isComplete,
-                isPartial: !access.meeting.isComplete || isProcessingMore || isRecording,
-                isRecording,
-                isProcessingMore,
-                hasFailedSegments: failed,
-                completedSegments: jobs.filter((job) => job.status === "COMPLETED").length,
-            };
+                if (reconcileOutcome === "jobs_enqueued" || reconcileOutcome === "failed_or_incomplete") {
+                    state = await loadInsightState(access.meeting.id, access.meeting.isComplete, maximumAttempts);
+                }
+            }
+
+            const { insightData, jobs, activeProcessing, waitingJob, failed, insightsMeta } = state;
+            const meetingDetails = access.meeting;
 
             meetingTrace("insights.state", {
                 meetingCode: String(id),
@@ -75,6 +133,7 @@ export function createSummarizerController(deps: { prisma?: PrismaClient } = {})
                 jobs: jobs.length,
                 pending: Boolean(activeProcessing || waitingJob),
                 failed,
+                reconcileOutcome,
             });
 
             // Once any segment has produced a summary, keep it accessible immediately
@@ -89,10 +148,10 @@ export function createSummarizerController(deps: { prisma?: PrismaClient } = {})
             }
 
             const pending = activeProcessing || waitingJob;
-            if (pending || !jobs.length) {
+            if (pending) {
                 return res.status(202).json({
                     success: false,
-                    status: pending?.status.toLowerCase() || "waiting_for_recording",
+                    status: pending.status.toLowerCase(),
                     message: "Meeting insights are being generated",
                     meeting: meetingDetails,
                     insightsMeta,
@@ -104,6 +163,16 @@ export function createSummarizerController(deps: { prisma?: PrismaClient } = {})
                     success: false,
                     status: "failed",
                     message: "Meeting insights could not be generated",
+                    meeting: meetingDetails,
+                    insightsMeta,
+                });
+            }
+
+            if (!jobs.length && reconcileOutcome !== "no_speech") {
+                return res.status(202).json({
+                    success: false,
+                    status: "waiting_for_recording",
+                    message: "Meeting insights are being generated",
                     meeting: meetingDetails,
                     insightsMeta,
                 });

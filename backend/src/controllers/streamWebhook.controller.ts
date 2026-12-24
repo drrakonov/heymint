@@ -4,6 +4,10 @@ import { streamClient as defaultStreamClient } from "../utils/streamClient";
 import { meetingTrace, traceError } from "../utils/meetingTrace";
 import { enqueueTranscriptionJob as defaultEnqueueTranscriptionJob } from "../queues/transcription.queue";
 import { isStreamNotFoundError, isStreamRecordingRunning } from "../services/meetingCapture.service";
+import {
+    resolveTranscriptionEventSourceId,
+    upsertReadyTranscriptionJob,
+} from "../services/meetingTranscriptReconcile.service";
 
 const defaultPrisma = new PrismaClient();
 
@@ -92,61 +96,13 @@ export function createStreamWebhookHandler(deps: StreamWebhookDeps = {}) {
             data: { startedAt: new Date() },
         });
 
-        try {
-            const job = await prisma.transcriptionJob.create({
-                data: {
-                    sourceId,
-                    meetingId,
-                    sessionId: transcription.session_id,
-                    transcriptionUrl: transcription.url,
-                    filename: transcription.filename,
-                    status: "PENDING",
-                },
-            });
-            meetingTrace("job.created", { callCid, meetingId, sourceId, jobId: job.id, sessionId: job.sessionId, status: job.status });
-            return { jobId: job.id, meetingId: job.meetingId };
-        } catch (error) {
-            if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
-                throw error;
-            }
-        }
-
-        const updated = await prisma.transcriptionJob.updateMany({
-            where: { meetingId, sourceId, status: { in: ["WAITING", "FAILED"] } },
-            data: {
-                meetingId,
-                sessionId: transcription.session_id,
-                transcriptionUrl: transcription.url,
-                filename: transcription.filename,
-                status: "PENDING",
-                attempts: 0,
-                lastError: null,
-            },
-        });
-        meetingTrace("job.ready_update", {
-            callCid,
+        return upsertReadyTranscriptionJob({
+            prisma,
             meetingId,
+            callCid,
             sourceId,
-            sessionId: transcription.session_id,
-            updatedRows: updated.count,
-            outcome: updated.count ? "PENDING" : "existing_job_not_waiting_or_failed",
+            transcription,
         });
-
-        const existingJob = await prisma.transcriptionJob.findUnique({
-            where: { meetingId_sourceId: { meetingId, sourceId } },
-            select: { id: true, meetingId: true, status: true, transcriptionUrl: true, sessionId: true },
-        });
-
-        if (!existingJob || !existingJob.transcriptionUrl || !existingJob.sessionId) {
-            return null;
-        }
-
-        // Re-enqueue if transitioned to PENDING or if a previous webhook retry left it PENDING without reaching Redis.
-        if (updated.count > 0 || existingJob.status === "PENDING") {
-            return { jobId: existingJob.id, meetingId: existingJob.meetingId };
-        }
-
-        return null;
     };
 
     return async (req: Request, res: Response): Promise<any> => {
@@ -291,9 +247,10 @@ export function createStreamWebhookHandler(deps: StreamWebhookDeps = {}) {
             }
 
             if (event.type === "call.transcription_started") {
-                meetingTrace("transcription.started", { requestId, callCid: event.call_cid, sourceId: event.egress_id });
-                if (typeof event.egress_id === "string" && event.egress_id) {
-                    await createWaitingJob(event.call_cid, event.egress_id);
+                const sourceId = resolveTranscriptionEventSourceId(event);
+                meetingTrace("transcription.started", { requestId, callCid: event.call_cid, sourceId });
+                if (sourceId) {
+                    await createWaitingJob(event.call_cid, sourceId);
                 }
                 return res.sendStatus(200);
             }
@@ -304,17 +261,18 @@ export function createStreamWebhookHandler(deps: StreamWebhookDeps = {}) {
             }
 
             if (event.type === "call.transcription_ready") {
+                const sourceId = resolveTranscriptionEventSourceId(event);
                 meetingTrace("transcription.ready", {
                     requestId,
                     callCid: event.call_cid,
-                    sourceId: event.egress_id,
+                    sourceId,
                     sessionId: event.call_transcription?.session_id,
                     hasTranscriptUrl: Boolean(event.call_transcription?.url),
                 });
-                if (typeof event.egress_id !== "string" || !event.egress_id) {
+                if (!sourceId) {
                     return res.sendStatus(200);
                 }
-                const readyJob = await enqueueReadyTranscript(event.call_cid, event.egress_id, event.call_transcription);
+                const readyJob = await enqueueReadyTranscript(event.call_cid, sourceId, event.call_transcription);
                 if (readyJob) {
                     await enqueueTranscriptionJob(readyJob);
                     meetingTrace("job.enqueued", { requestId, jobId: readyJob.jobId, meetingId: readyJob.meetingId });
@@ -323,13 +281,14 @@ export function createStreamWebhookHandler(deps: StreamWebhookDeps = {}) {
             }
 
             if (event.type === "call.transcription_failed") {
+                const sourceId = resolveTranscriptionEventSourceId(event);
                 meetingTrace("transcription.failed", {
                     requestId,
                     callCid: event.call_cid,
-                    sourceId: event.egress_id,
+                    sourceId,
                     hasProviderError: Boolean(event.error),
                 });
-                if (typeof event.egress_id !== "string" || !event.egress_id) {
+                if (!sourceId) {
                     return res.sendStatus(200);
                 }
                 const meetingId = await getMeetingId(event.call_cid);
@@ -344,7 +303,7 @@ export function createStreamWebhookHandler(deps: StreamWebhookDeps = {}) {
                 try {
                     await prisma.transcriptionJob.create({
                         data: {
-                            sourceId: event.egress_id,
+                            sourceId,
                             meetingId,
                             status: "FAILED",
                             attempts: maximumAttempts,
@@ -356,7 +315,7 @@ export function createStreamWebhookHandler(deps: StreamWebhookDeps = {}) {
                         throw error;
                     }
                     await prisma.transcriptionJob.updateMany({
-                        where: { meetingId, sourceId: event.egress_id, status: { in: ["WAITING", "FAILED"] } },
+                        where: { meetingId, sourceId, status: { in: ["WAITING", "FAILED"] } },
                         data: {
                             status: "FAILED",
                             attempts: maximumAttempts,
