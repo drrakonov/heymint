@@ -2,7 +2,10 @@ import { PrismaClient } from "@prisma/client";
 import { Request, Response } from "express";
 import Groq from "groq-sdk";
 import { embedMeetingText as defaultEmbedMeetingText, TaskType } from "../utils/meetingEmbeddings";
+import { enqueueTranscriptionJob as defaultEnqueueTranscriptionJob } from "../queues/transcription.queue";
 import { getMeetingInsightAccess } from "../services/meetingInsightAccess.service";
+import { createMeetingTranscriptReconcileService } from "../services/meetingTranscriptReconcile.service";
+import { streamClient as defaultStreamClient } from "../utils/streamClient";
 import { meetingTrace, traceError } from "../utils/meetingTrace";
 import {
     buildChatSources, CHAT_RESPONSE_FORMAT, CHAT_SYSTEM_PROMPT,
@@ -18,12 +21,22 @@ export interface ChatControllerDeps {
     groq?: Pick<Groq, "chat">;
     embedMeetingText?: typeof defaultEmbedMeetingText;
     queryChunks?: (meetingId: string, vectorString: string) => Promise<RetrievedChunk[]>;
+    streamClient?: typeof defaultStreamClient;
+    enqueueTranscriptionJob?: typeof defaultEnqueueTranscriptionJob;
+    finalizationGraceMs?: number;
+    now?: () => number;
 }
 
 export function createChatController(deps: ChatControllerDeps = {}) {
     const prisma = deps.prisma ?? defaultPrisma;
     const groq = deps.groq ?? defaultGroq;
     const embedMeetingText = deps.embedMeetingText ?? defaultEmbedMeetingText;
+    const reconcileService = createMeetingTranscriptReconcileService({
+        prisma,
+        streamClient: deps.streamClient,
+        enqueueTranscriptionJob: deps.enqueueTranscriptionJob,
+        finalizationGraceMs: deps.finalizationGraceMs,
+    });
 
     const handleSummaryChat = async (req: Request, res: Response): Promise<any> => {
         const meetingCode = String(req.params.id || "");
@@ -56,9 +69,32 @@ export function createChatController(deps: ChatControllerDeps = {}) {
             const summary = await prisma.summary.findUnique({ where: { meetingId }, select: { content: true } });
 
             if (!summary) {
-                const jobs = await prisma.transcriptionJob.findMany({ where: { meetingId }, select: { status: true } });
+                let jobs = await prisma.transcriptionJob.findMany({ where: { meetingId }, select: { status: true } });
                 if (jobs.length && jobs.every(job => job.status === "COMPLETED")) {
                     return res.status(409).json({ success: false, status: "no_speech", message: "No speech was detected in this meeting." });
+                }
+
+                if (access.meeting.isComplete && (!jobs.length || jobs.every(job => job.status === "WAITING" || job.status === "COMPLETED"))) {
+                    const timing = await prisma.meeting.findUnique({
+                        where: { id: meetingId },
+                        select: { recordingStartedAt: true, recordingStoppedAt: true },
+                    });
+                    const reconcileOutcome = await reconcileService.reconcileCompletedMeetingTranscriptions({
+                        meetingId,
+                        meetingCode,
+                        recordingStartedAt: timing?.recordingStartedAt ?? null,
+                        recordingStoppedAt: timing?.recordingStoppedAt ?? null,
+                        nowMs: deps.now?.(),
+                    });
+                    if (reconcileOutcome === "no_speech") {
+                        return res.status(409).json({ success: false, status: "no_speech", message: "No speech was detected in this meeting." });
+                    }
+                    if (reconcileOutcome === "jobs_enqueued") {
+                        jobs = await prisma.transcriptionJob.findMany({ where: { meetingId }, select: { status: true } });
+                        if (jobs.length && jobs.every(job => job.status === "COMPLETED")) {
+                            return res.status(409).json({ success: false, status: "no_speech", message: "No speech was detected in this meeting." });
+                        }
+                    }
                 }
             }
 
