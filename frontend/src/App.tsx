@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { AuthProvider } from './context/AuthContext'
 import AuthRedirect from './components/helpers/AuthRedirect'
 import ProtectedRoute from './components/helpers/ProtectedRoute'
+import PublicOnlyRoute from './components/helpers/PublicOnlyRoute'
 import "@stream-io/video-react-sdk/dist/css/styles.css";
 import "./App.css";
 import AppToaster from './components/ui/AppToaster'
@@ -70,7 +71,9 @@ function App() {
 
           <Route path="/auth/callback" element={<AuthRedirect />} />
           <Route path='/auth' element={
-            <Auth />
+            <PublicOnlyRoute>
+              <Auth />
+            </PublicOnlyRoute>
           }>
             <Route index element={<Navigate to="login" replace />} />
             <Route path='login' element={<Login />} />

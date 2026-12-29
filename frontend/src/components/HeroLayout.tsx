@@ -1,29 +1,13 @@
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useEffect } from "react";
+import { Link, Outlet } from "react-router-dom";
 import { ArrowUpRight } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import GitHubIcon from "./subComponents/GitHubIcon";
 import { GITHUB_REPO_URL } from "@/lib/constants";
-import { useAuthStore } from "@/store/authStore";
+import { useAuth } from "@/context/AuthContext";
 
 export default function HeroLayout() {
-  const setAccessToken = useAuthStore((s) => s.setAccessToken);
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  useEffect(() => {
-    const token = new URLSearchParams(location.search).get("access");
-    if (token) {
-      setAccessToken(token);
-      localStorage.setItem("accessToken", token);
-      window.history.replaceState(
-        {},
-        document.title,
-        window.location.pathname + window.location.hash
-      );
-      navigate("/dashboard");
-    }
-  }, [location, setAccessToken, navigate]);
+  const { accessToken } = useAuth();
+  const isAuthenticated = Boolean(accessToken);
 
   return (
     <div className="min-h-screen bg-[#090a0b]">
@@ -56,10 +40,10 @@ export default function HeroLayout() {
               <span className="hidden min-[400px]:inline">GitHub</span>
             </a>
             <Link
-              to="/auth/login"
+              to={isAuthenticated ? "/dashboard" : "/auth/login"}
               className="mint-button relative flex min-h-[42px] items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold"
             >
-              Get started <ArrowUpRight size={14} />
+              {isAuthenticated ? "Dashboard" : "Get started"} <ArrowUpRight size={14} />
             </Link>
           </div>
         </nav>
@@ -75,7 +59,9 @@ export default function HeroLayout() {
           <p className="text-xs">Meet. Remember. Move forward.</p>
           <div className="flex gap-6 text-xs">
             <a href="#experience">Why HeyMint</a>
-            <Link to="/auth/login">Sign in</Link>
+            <Link to={isAuthenticated ? "/dashboard" : "/auth/login"}>
+              {isAuthenticated ? "Dashboard" : "Sign in"}
+            </Link>
           </div>
         </div>
       </footer>

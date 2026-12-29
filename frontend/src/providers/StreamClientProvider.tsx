@@ -8,40 +8,76 @@ import { withTimeout } from "@/lib/withTimeout";
 import { useNavigate } from "react-router-dom";
 
 export default function StreamVideoProvider({ children }: { children: ReactNode }) {
-  const userId = useUserStore(state => state.user?.id);
-  const apiKey = useUserStore(state => state.user?.apiKey);
+  const userId = useUserStore((state) => state.user?.id);
+  const userName = useUserStore((state) => state.user?.name);
   const [videoClient, setVideoClient] = useState<StreamVideoClient | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
+
   useEffect(() => {
-    if (!userId || !apiKey) return;
+    if (!userId) return;
     let cancelled = false;
-    const user = useUserStore.getState().user!;
-    const client = new StreamVideoClient(apiKey, { maxConnectUserRetries: 1 });
-    let initialToken = user.streamToken;
+    let client: StreamVideoClient | null = null;
     setVideoClient(null);
     setError(false);
-    const connection = client.connectUser({ id: userId, name: user.name || userId }, async () => {
-      if (initialToken) { const token = initialToken; initialToken = ""; return token; }
-      const { data } = await api.post("/api/meeting/token");
-      return data.token;
-    });
-    void withTimeout(connection).then(() => {
-      if (!cancelled) setVideoClient(client);
-    }).catch(() => {
-      if (!cancelled) setError(true);
-      // A connection completing after the timeout must not remain connected.
-      cancelled = true;
-      void client.disconnectUser().catch(() => undefined);
-    });
-    void connection.then(() => {
-      if (cancelled) void client.disconnectUser().catch(() => undefined);
-    }).catch(() => undefined);
-    return () => { cancelled = true; void client.disconnectUser().catch(() => undefined); };
-  }, [userId, apiKey, attempt]);
 
-  if (error) return <ConnectionError message="The meeting service couldn’t connect. Your meeting is still saved." onRetry={() => setAttempt(n => n + 1)} onExit={() => navigate("/dashboard/meetings")} />;
+    const connect = async () => {
+      try {
+        const { data } = await withTimeout(api.post("/api/meeting/token"));
+        if (cancelled) return;
+        if (typeof data?.apiKey !== "string" || typeof data?.token !== "string") {
+          throw new Error("Invalid meeting credentials");
+        }
+
+        let initialToken = data.token as string;
+        client = new StreamVideoClient(data.apiKey, { maxConnectUserRetries: 1 });
+        const connection = client.connectUser(
+          { id: userId, name: userName || userId },
+          async () => {
+            if (initialToken) {
+              const token = initialToken;
+              initialToken = "";
+              return token;
+            }
+            const refreshed = await api.post("/api/meeting/token");
+            return refreshed.data.token;
+          }
+        );
+
+        await withTimeout(connection);
+        if (cancelled) {
+          void client.disconnectUser().catch(() => undefined);
+          return;
+        }
+        setVideoClient(client);
+      } catch {
+        if (!cancelled) setError(true);
+        if (client) {
+          void client.disconnectUser().catch(() => undefined);
+        }
+      }
+    };
+
+    void connect();
+
+    return () => {
+      cancelled = true;
+      if (client) {
+        void client.disconnectUser().catch(() => undefined);
+      }
+    };
+  }, [userId, userName, attempt]);
+
+  if (error) {
+    return (
+      <ConnectionError
+        message="The meeting service couldn’t connect. Your meeting is still saved."
+        onRetry={() => setAttempt((n) => n + 1)}
+        onExit={() => navigate("/dashboard/meetings")}
+      />
+    );
+  }
   if (!videoClient) return <Loader />;
   return <StreamVideo client={videoClient}>{children}</StreamVideo>;
 }
