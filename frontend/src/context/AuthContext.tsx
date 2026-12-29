@@ -1,65 +1,138 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { jwtDecode } from "jwt-decode";
 import axios from "axios";
-import api from "../lib/axios";
+import api, { refreshAccessToken } from "../lib/axios";
 import { getApiErrorMessage } from "@/lib/feedback";
 import { useAuthStore } from "@/store/authStore";
-import { useUserStore } from "@/store/userStore";
-import toast from 'react-hot-toast';
+import { useUserStore, type User } from "@/store/userStore";
+import { buildGoogleOAuthUrl, getSafeRedirectPath, isAccessTokenExpired, parseAccessToken } from "@/lib/authToken";
+import { broadcastAuthEvent, subscribeAuthEvents } from "@/lib/authSync";
+import toast from "react-hot-toast";
 
 type AuthContextType = {
   accessToken: string | null;
-  user: User | null;
+  user: User;
+  isInitializing: boolean;
   isLoading: boolean;
   error: string | null;
   retry: () => void;
   signup: (email: string, password: string, otp: string) => Promise<boolean>;
   login: (email: string, password: string) => Promise<boolean>;
   logout: () => Promise<void>;
-  handleGoogleAuth: () => Promise<void>;
-  setAccessToken: (token: string) => void;
+  handleGoogleAuth: (redirectTo?: string) => Promise<void>;
+  setAccessToken: (token: string | null) => void;
 };
 
-type User = {
-  id: string,
-  name: string,
-  email: string,
-  provider: string,
-  streamToken: string,
-  apiKey: string
-}
-
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function isUnauthenticatedSessionError(err: unknown): boolean {
+  if (axios.isAxiosError(err)) {
+    const status = err.response?.status;
+    return status === 401 || status === 403;
+  }
+  return err instanceof Error && err.message === "Invalid session response";
+}
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const accessToken = useAuthStore((state) => state.accessToken);
   const setAccessToken = useAuthStore((state) => state.setAccessToken);
   const { user, clearUser, setUser } = useUserStore();
 
-  const [isLoading, setIsLoading] = useState(Boolean(accessToken));
+  const decodedSession = parseAccessToken(accessToken);
+  const hasUsableToken = Boolean(decodedSession && !isAccessTokenExpired(accessToken));
+  const sessionId = hasUsableToken ? decodedSession!.userId : null;
+
+  const [isInitializing, setIsInitializing] = useState(!hasUsableToken);
+  const [isLoading, setIsLoading] = useState(hasUsableToken);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt(value => value + 1), []);
-  // Token rotation keeps the same session; don't replace the user or reset a live call.
-  let sessionId: string | null = null;
-  if (accessToken) {
-    try { sessionId = jwtDecode<{ userId: string }>(accessToken).userId || "unknown"; }
-    catch { sessionId = "unknown"; }
-  }
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+
   useEffect(() => {
-    if (!sessionId) { clearUser(); setIsLoading(false); setError(null); return; }
+    return subscribeAuthEvents((event) => {
+      if (event.type === "TOKEN_UPDATED") {
+        setAccessToken(event.accessToken);
+        setError(null);
+        setIsInitializing(false);
+      } else if (event.type === "LOGOUT") {
+        setAccessToken(null);
+        clearUser();
+        setError(null);
+        setIsInitializing(false);
+        setIsLoading(false);
+      }
+    });
+  }, [setAccessToken, clearUser]);
+
+  // Bootstrap or refresh the session via the HttpOnly refresh cookie when no valid access token is in memory.
+  useEffect(() => {
+    if (hasUsableToken) {
+      setIsInitializing(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsInitializing(true);
+    setError(null);
+
+    void refreshAccessToken()
+      .then(() => {
+        if (!cancelled) setError(null);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (isUnauthenticatedSessionError(err)) {
+          setAccessToken(null);
+          clearUser();
+          setError(null);
+        } else {
+          setError("We couldn’t load your account. Check your connection and try again.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsInitializing(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasUsableToken, attempt, setAccessToken, clearUser]);
+
+  // Load user profile independently of GetStream availability.
+  useEffect(() => {
+    if (!sessionId) {
+      if (!accessToken) clearUser();
+      setIsLoading(false);
+      return;
+    }
+
     let cancelled = false;
     setIsLoading(true);
     setError(null);
-    Promise.all([api.get("/api/user/me"), api.post("/api/meeting/token")])
-      .then(([profile, credentials]) => {
-        if (!cancelled) setUser({ ...profile.data, streamToken: credentials.data.token, apiKey: credentials.data.apiKey });
+
+    api
+      .get("/api/user/me")
+      .then((profile) => {
+        if (!cancelled) setUser(profile.data);
       })
-      .catch(() => { if (!cancelled) setError("We couldn’t load your account. Check your connection and try again."); })
-      .finally(() => { if (!cancelled) setIsLoading(false); });
-    return () => { cancelled = true; };
-  }, [sessionId, attempt, clearUser, setUser]);
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (isUnauthenticatedSessionError(err)) {
+          setAccessToken(null);
+          clearUser();
+          setError(null);
+        } else {
+          setError("We couldn’t load your account. Check your connection and try again.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, accessToken, attempt, clearUser, setUser, setAccessToken]);
 
   const signup = async (email: string, password: string, otp: string) => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -75,8 +148,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         password,
         otp: cleanOtp,
       });
-      const { accessToken } = res.data;
-      setAccessToken(accessToken);
+      const { accessToken: nextToken } = res.data;
+      setAccessToken(nextToken);
+      setError(null);
+      if (nextToken) broadcastAuthEvent({ type: "TOKEN_UPDATED", accessToken: nextToken });
       return true;
     } catch (err) {
       console.error(err);
@@ -94,9 +169,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     try {
       const res = await api.post("/api/auth/login", { email: normalizedEmail, password });
-      const { accessToken } = res.data;
-      setAccessToken(accessToken);
-
+      const { accessToken: nextToken } = res.data;
+      setAccessToken(nextToken);
+      setError(null);
+      if (nextToken) broadcastAuthEvent({ type: "TOKEN_UPDATED", accessToken: nextToken });
       return true;
     } catch (err) {
       console.error(err);
@@ -109,26 +185,27 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
-  const googleOAuth = async () => {
+  const handleGoogleAuth = async (redirectTo?: string) => {
     try {
-      const backendURL = import.meta.env.VITE_BACKEND_URL;
       const bytes = crypto.getRandomValues(new Uint8Array(32));
-      const encode = (value: Uint8Array) => btoa(String.fromCharCode(...value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const encode = (value: Uint8Array) =>
+        btoa(String.fromCharCode(...value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       const verifier = encode(bytes);
       sessionStorage.setItem("googleVerifier", verifier);
-      const challenge = encode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-      window.location.href = `${backendURL}/api/auth/google?challenge=${challenge}`;
+      if (redirectTo) {
+        sessionStorage.setItem("googleRedirectTo", getSafeRedirectPath(redirectTo));
+      } else {
+        sessionStorage.removeItem("googleRedirectTo");
+      }
+      const challenge = encode(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)))
+      );
+      window.location.href = buildGoogleOAuthUrl(import.meta.env.VITE_BACKEND_URL, challenge);
     } catch (err) {
-      console.log(err);
+      console.error(err);
       toast.error("Could not start Google sign-in. Please try again.");
     }
-  }
-
-  const handleGoogleAuth = async () => {
-    await googleOAuth();
-  
-  }
-
+  };
 
   const logout = async () => {
     try {
@@ -138,13 +215,27 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     } finally {
       setAccessToken(null);
       clearUser();
+      setError(null);
+      broadcastAuthEvent({ type: "LOGOUT" });
     }
   };
 
-
-
   return (
-    <AuthContext.Provider value={{ accessToken, isLoading, error, retry, signup, user, logout, login, handleGoogleAuth, setAccessToken }}>
+    <AuthContext.Provider
+      value={{
+        accessToken,
+        isInitializing,
+        isLoading,
+        error,
+        retry,
+        signup,
+        user,
+        logout,
+        login,
+        handleGoogleAuth,
+        setAccessToken,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

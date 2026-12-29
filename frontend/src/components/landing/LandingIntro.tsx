@@ -9,7 +9,6 @@ const WAVE_BARS = [10, 18, 26, 15, 24, 15, 26, 18, 10];
 
 function shouldSkipIntro(): boolean {
   if (typeof window === "undefined") return true;
-  if (new URLSearchParams(window.location.search).has("access")) return true;
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 

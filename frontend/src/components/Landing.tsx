@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
+import { useAuth } from "@/context/AuthContext";
 import ProductPreview from "./landing/ProductPreview";
 import "./landing/landing.css";
 
@@ -20,6 +21,8 @@ function AccessPreview() {
 }
 
 export default function Landing() {
+  const { accessToken } = useAuth();
+  const isAuthenticated = Boolean(accessToken);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     window.dispatchEvent(new Event("heymint:landing-ready"));
@@ -66,6 +69,6 @@ export default function Landing() {
         <article className="lp-bento-card lp-schedule" data-reveal><div><div className="lp-card-heading"><CalendarDays size={20}/><span>MAKE A LITTLE SPACE</span></div><h3>Right now. Or right on time.</h3><p>Start a room in the moment, or schedule your next catch-up. Share one invitation and you’re set.</p><Link to="/dashboard/addmeeting" className="lp-text-button">Create your next room <ArrowUpRight size={16}/></Link></div><div className="lp-calendar" aria-hidden="true"><span>ROOM FOR YOUR NEXT IDEA</span><div>{['M','T','W','T','F'].map((day,i)=><div key={i}><small>{day}</small><b className={i===2?'selected':''}>{12+i}</b></div>)}</div><p><Video size={15}/> Team catch-up <span>14:00</span></p></div></article>
       </div>
     </section>
-    <section className="lp-container lp-closing" data-reveal><div className="lp-closing-mark" aria-hidden="true"><img src="/heymint-icon.svg" alt=""/></div><span className="lp-label">LESS LOST. MORE UNDERSTOOD.</span><h2>Your next good idea<br/>starts with <em>hello.</em></h2><Link to="/auth/signup" className="lp-primary-button">Make room for it <ArrowUpRight size={18}/></Link></section>
+    <section className="lp-container lp-closing" data-reveal><div className="lp-closing-mark" aria-hidden="true"><img src="/heymint-icon.svg" alt=""/></div><span className="lp-label">LESS LOST. MORE UNDERSTOOD.</span><h2>Your next good idea<br/>starts with <em>hello.</em></h2><Link to={isAuthenticated ? "/dashboard" : "/auth/signup"} className="lp-primary-button">{isAuthenticated ? "Open dashboard" : "Make room for it"} <ArrowUpRight size={18}/></Link></section>
   </div>;
 }

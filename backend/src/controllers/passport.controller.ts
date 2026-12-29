@@ -17,7 +17,8 @@ passport.use(new GoogleStrategy({
     ) => {
         try {
             const googleId = profile.id;
-            const email = profile.emails?.[0]?.value
+            const rawEmail = profile.emails?.[0]?.value;
+            const email = rawEmail?.trim().toLowerCase();
             
             //if email is not present in the profile object
             if(!email) return done(new Error("No email found from Google"), null);
@@ -26,15 +27,15 @@ passport.use(new GoogleStrategy({
             let user = await prisma.user.findUnique({ where: { googleId } });
             if(user) return done(null, user);
 
-            //find user with email
-            user = await prisma.user.findUnique({ where: { email } });
+            //find user with email (case-insensitive to match local signup normalization)
+            user = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } } });
             if(user) {
                 user = await prisma.user.update( {
-                    where: { email },
+                    where: { id: user.id },
                     data: {
                         googleId,
                         provider: "google",
-                        name: user.name === "user" ? profile.displayName : user.name,
+                        name: user.name.toLowerCase() === "user" ? profile.displayName : user.name,
                     }
                 });
                 return done(null, user);
